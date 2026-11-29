@@ -16,6 +16,8 @@ import { preserveCathayFlight } from '../lib/cathayPreserve.js';
 // Future flight updates remain LIVE; this guards only SOURCE CODE changes.
 // The user may explicitly request an unlock for future Saudia fixes.
 const locked = Object.freeze({
+  // Air Arabia 514: owner-approved temporary lock 2026-11-29; refresh remains active.
+  'lib/airArabiaTrackingOne.js':'2217f670e7218a6208de647737eb16e12049de13',
   // Air France 057: owner-approved temporary lock 2026-11-29. Live tracking remains enabled.
   'lib/airFrance.js':'deb4949a687e4c4712b9aa5f30aa0cab6c45d55a',
   'lib/airFranceTrackingOne.js':'24ccfc01b9399c79e3bcac834ba8f694f3085086',
@@ -428,5 +430,34 @@ for(const [label,source,fragment] of [
     changed=true;
   }
 }
+
+// Air Arabia 514: protect the verified live adapter wiring without freezing shared routes.
+for(const [label,fragment] of [
+  [
+    "G9 live adapter import",
+    "import { trackAirArabiaGuest } from '../../../lib/airArabiaTrackingOne.js';"
+  ],
+  [
+    "G9 live request",
+    "const live=await trackAirArabiaGuest(mawb);"
+  ],
+  [
+    "G9 AWB verification",
+    "if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.airArabiaLiveVerifiedAt&&concrete(live.shipment)){"
+  ],
+  [
+    "G9 database eligibility",
+    "mawb.startsWith('514-')))return{saved:false,skipped:true};"
+  ],
+  [
+    "G9 verified response",
+    "provider:'Air Arabia Cargo - Tracking One live carrier data',shipment,serverSaved,liveTracking:true"
+  ]
+]){
+  if(!sharedRoute.includes(fragment)){
+    console.error('TEMPORARILY LOCKED AIR ARABIA 514 REGRESSION: '+label+'. Explicit owner-approved unlock required.');
+    changed=true;
+  }
+}
 if(changed)process.exit(1);
-console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Air India (098), Cathay (160), Emirates (176), IndiGo (312), Ethiopian (071), Thai AirAsia (900), and Air France (057) locks remain active. Live tracking and refresh remain enabled.');
+console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Air India (098), Cathay (160), Emirates (176), IndiGo (312), Ethiopian (071), Thai AirAsia (900), Air France (057), and Air Arabia (514) locks remain active. Live tracking and refresh remain enabled.');
