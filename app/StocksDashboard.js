@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import BooksStrategy from './BooksStrategy.js';
 const fmt=(x,d=2)=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toLocaleString('en-IN',{maximumFractionDigits:d});
 const time=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
 const box={border:'1px solid #cbd5e1',borderRadius:12,padding:14,background:'#fff',minWidth:0};
@@ -84,7 +85,7 @@ function SunilResearchPanel(){
  <section style={{marginTop:12}}><h3>ATM / ITM premium speed comparison</h3><button style={btn} disabled={strikeBusy} onClick={()=>strikeScan('CE')}>Compare CE</button>{' '}<button style={btn} disabled={strikeBusy} onClick={()=>strikeScan('PE')}>Compare PE</button>{strikeResult&&<div><p>{strikeResult.status} · {strikeResult.reason}</p>{(strikeResult.ranked||[]).map(v=><p key={v.strike}>{v.type} {v.strike} · ₹{fmt(v.ask)} ask · {fmt(v.speed)} points/min</p>)}{strikeResult.preferred&&<p>Faster premium: {strikeResult.preferred.type} {strikeResult.preferred.strike}. Independent watch; not an entry.</p>}</div>}</section>
  <SunilPaperLog/><p style={{fontSize:12}}>Paper fills are simulated using observed bid/ask. Data gaps and missing charges are disclosed.</p></section>;
 }
-export default function StocksDashboard(){
+export default function StocksDashboard({booksOnly=false}={}){
 const [symbol,setSymbol]=useState('NIFTY'),[expiry,setExpiry]=useState(''),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(true),[refresh,setRefresh]=useState(0),[positions,setPositions]=useState({}),[history,setHistory]=useState([]);
 const watchKey=positions[symbol]?.key||'';
 useEffect(()=>{let active=true,running=false,controller;setData(null);setError('');setBusy(true);
@@ -99,9 +100,10 @@ function recordFrom(k,d,mode='regular'){const t=Date.now(),isExpiry=mode==='expi
 function close(){if(!p)return;setHistory(h=>[{symbol,...p,exit:current,closed:new Date().toISOString(),note:exit},...h]);setPositions(v=>{const n={...v};delete n[symbol];return n});}
 const near=data?.chain?.slice(Math.max(0,data.chain.findIndex(x=>x.strike===m.atm)-10),data.chain.findIndex(x=>x.strike===m.atm)+11)||[];
 return <main style={{padding:'16px clamp(10px,3vw,28px)',background:'#f1f5f9',color:'#0f172a',minHeight:'70vh'}}>
-<h1 style={{margin:'0 0 6px'}}>Indices • Options research</h1><p style={{margin:'0 0 14px'}}>Admin only · NSE NIFTY / BANK NIFTY · BSE SENSEX · Experimental paper-trading dashboard. Stock options can involve physical settlement at expiry; this paper strategy blocks entries within 3 calendar days of expiry. No orders are sent.</p>
+<h1 style={{margin:'0 0 6px'}}>{booksOnly?'Books Strategy — Precision Research':'Indices • Options research'}</h1><p style={{margin:'0 0 14px'}}>Admin only · NSE NIFTY / BANK NIFTY · BSE SENSEX · Experimental paper-trading dashboard. Stock options can involve physical settlement at expiry; this paper strategy blocks entries within 3 calendar days of expiry. No orders are sent.</p>
 <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>{MARKETS.map(x=><button key={x} style={{...btn,background:symbol===x?'#dbeafe':'#fff'}} onClick={()=>{setSymbol(x);setExpiry(positions[x]?.expiry||'');}}>{x}</button>)}<select aria-label="Expiry" value={expiry||data?.expiry||''} onChange={e=>setExpiry(e.target.value)} style={btn}><option value="">Nearest expiry</option>{(data?.expiries||[]).map(x=><option key={x}>{x}</option>)}</select><button style={btn} onClick={()=>setRefresh(v=>v+1)}>Refresh</button></div>
-<MarketSignals symbol={symbol} data={data} error={error} busy={busy} positions={positions} refresh={refresh} onRecord={recordFrom} onOpen={(k,e)=>{setSymbol(k);setExpiry(e);setRefresh(v=>v+1);}}/>
+<div hidden={booksOnly}><MarketSignals symbol={symbol} data={data} error={error} busy={busy} positions={positions} refresh={refresh} onRecord={recordFrom} onOpen={(k,e)=>{setSymbol(k);setExpiry(e);setRefresh(v=>v+1);}}/></div>
+{booksOnly?<BooksStrategy data={data} symbol={symbol} fresh={fresh} error={error} busy={busy}/>:<>
 <PaperPerformance/>
 <SunilResearchPanel/>
 <p style={{fontSize:13,color:'#475569'}}>Refresh every 60 seconds while this tab is visible. Rate limits trigger an automatic cooldown. Snapshot received: {time(data?.asOf)} IST. Groww feed · chain snapshot has no exchange timestamp; candidate last-trade timestamp is checked before an entry setup. OI day change and bid/ask are available for ATM and watched contracts only. Not tick-by-tick.</p>
@@ -113,5 +115,6 @@ return <main style={{padding:'16px clamp(10px,3vw,28px)',background:'#f1f5f9',co
 <section style={{...box,marginTop:12}}><h2>5-minute candles</h2><CandleChart candles={data.candles}/><small>Indicators use up to ten calendar days of earlier completed trading-session candles plus today's completed candles. Chart shows today's session only. New setups require at least three completed candles today, weighted score of 75 or higher and all mandatory checks. Bollinger Bands and pivots are context, not independent trade guarantees. Index VWAP is omitted because spot index volume is not reliable.</small></section>
 <section style={{...box,marginTop:12}}><h2>Option chain near ATM — {data.expiry}</h2><div style={{overflowX:'auto'}}><table style={{borderCollapse:'collapse',width:'100%',fontSize:12,whiteSpace:'nowrap',textAlign:'right'}}><thead><tr>{['CE OI','CE ΔOI','CE Vol','CE IV','CE Delta','CE Bid','CE Ask','CE LTP','Strike','PE LTP','PE Bid','PE Ask','PE Delta','PE IV','PE Vol','PE ΔOI','PE OI'].map(x=><th key={x} style={{padding:8,background:'#e2e8f0'}}>{x}</th>)}</tr></thead><tbody>{near.map(x=><tr key={x.strike} style={{background:x.strike===m.atm?'#fef3c7':'#fff'}}>{[x.ce.oi,x.ce.oiChange,x.ce.volume,x.ce.iv,x.ce.delta,x.ce.bid,x.ce.ask,x.ce.ltp,x.strike,x.pe.ltp,x.pe.bid,x.pe.ask,x.pe.delta,x.pe.iv,x.pe.volume,x.pe.oiChange,x.pe.oi].map((v,i)=><td key={i} style={{padding:8,borderBottom:'1px solid #e2e8f0',fontWeight:i===8?800:400}}>{fmt(v)}</td>)}</tr>)}</tbody></table></div></section></details>}
 <section style={{...box,marginTop:12}}><h2>Paper entry / exit log (this tab session)</h2>{history.length?history.map((x,i)=><p key={i}>{x.symbol} {x.strike} {x.side} · {time(x.opened)} → {time(x.closed)} · Entry {fmt(x.entry)} / indicative exit {fmt(x.exit)} · {x.note}</p>):<p>No completed paper trades yet.</p>}<small>Open watches and logs are cleared on page reload or logout. No broker position monitoring, background alerts, real fills, or backtested accuracy.</small></section>
+</>}
 </main>
 }
