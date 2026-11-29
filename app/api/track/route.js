@@ -131,7 +131,20 @@ async function persistBritishWeight(mawb,verified){
  if(!url||!/^125\d{8}$/.test(awb)||!weight||normalizeMawb(verified?.mawb)!==mawb||!verified?.baWeightVerifiedAt)return false;
  const sql=neon(url);
  const rows=await sql`UPDATE mayavi_shipments SET data=data||jsonb_build_object('weight',${weight}::text,'weightSource',${verified.weightSource}::text,'baWeightVerifiedAt',${verified.baWeightVerifiedAt}::text),version=version+1,updated_at=now()
- WHERE awb=${awb} AND data->>'shipmentType'='EXPORT' AND COALESCE(NULLIF(TRIM(data->>'weight'),''),'0') ~ '^0+(\.0+)?mawb,shipment={}){
+ WHERE awb=${awb} AND data->>'shipmentType'='EXPORT' AND COALESCE(NULLIF(TRIM(data->>'weight'),''),'0') IN ('0','0.0','0.00') RETURNING awb`;
+ return Boolean(rows?.length);
+}
+async function britishWeightOnly(mawb){
+ const saved=await loadStoredTrackingFallback(mawb);
+ if(saved.shipmentType!=='EXPORT')return Response.json({ok:false,error:'Existing BA export master required'},{status:404});
+ if(positiveBritishKg(saved.weight))return Response.json({ok:true,mawb,weight:saved.weight,alreadyPresent:true,serverSaved:false});
+ const v=await trackBritishWeight(mawb);
+ if(!v.ok)return Response.json({ok:false,mawb,trackingError:v.reason},{status:503});
+ const serverSaved=await persistBritishWeight(mawb,v);
+ return Response.json({...v,serverSaved,liveTracking:true});
+}
+
+async function persistAirIndiaVirginResult(mawb,shipment={}){
   if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
