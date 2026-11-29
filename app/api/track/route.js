@@ -731,6 +731,26 @@ async function handle(mawb,fallback={}){
       screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false});
   }
 
+  // AF 057 uses its own bounded live-only request. Never fall through to
+  // generic OCR, saved data or unrelated flight lookups.
+  if(mawb.startsWith('057-')){
+    const direct=await trackAirFrance(mawb);
+    const shipment=direct?.shipment;
+    if(!direct?.ok||shipment?.mawb!==mawb||!shipment.airFranceLiveVerifiedAt||!concrete(shipment)){
+      console.warn('air_france_live_failed',mawb,direct?.reason||'NO_VERIFIED_AWB',JSON.stringify(direct?.debug||{}));
+      return Response.json({ok:false,mawb,trackingError:direct?.reason||'AIR_FRANCE_LIVE_UNVERIFIED',
+        officialTracker:direct?.officialTracker||airline.url,liveTracking:false,serverSaved:false,
+        debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
+    }
+    let serverSaved=false;
+    try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
+    catch(e){console.warn('air_france_db_save_failed',mawb,String(e?.message||e));}
+    console.log('air_france_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.flightNo||'',shipment.arrivalDate||'',shipment.arrivalTime||'');
+    return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
+      liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
+      verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
+  }
+
   const airArabiaOfficialOnly=mawb.startsWith('514-');
   const airIndiaFastPath=mawb.startsWith('098-');
   const britishFastPath=mawb.startsWith('125-');
@@ -743,7 +763,7 @@ async function handle(mawb,fallback={}){
   const malaysiaFastPath=mawb.startsWith('232-');
   const turkishFastPath=mawb.startsWith('235-');
   const indigoFastPath=mawb.startsWith('312-');
-  const klmFastPath=mawb.startsWith('074-')||mawb.startsWith('057-');
+  const klmFastPath=mawb.startsWith('074-');
   const ethiopianFastPath=mawb.startsWith('071-');
   const etihadFastPath=mawb.startsWith('607-');
   const omanFastPath=mawb.startsWith('910-');
