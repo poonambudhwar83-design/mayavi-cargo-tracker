@@ -1335,7 +1335,7 @@ async function handle(mawb,fallback={}){
   }
   // Air India: once the flight has departed, show verified scheduled/estimated
   // destination arrival instead of leaving Arrival blank. This is ETA, not ATA.
-  if(airIndiaFastPath&&shipment.offloadReconciliationPending!==true&&shipment.departureIsActual===true&&shipment.flightNo&&shipment.departureDate&&shipment.origin&&shipment.destination&&shipment.arrivalIsActual!==true){
+  if(airIndiaFastPath&&shipment.offloadReconciliationPending!==true&&shipment.departureIsActual===true&&shipment.flightNo&&shipment.departureDate&&shipment.origin&&shipment.destination&&shipment.arrivalIsActual!==true&&!shipment.arrivalTime&&!parseAirIndiaTrackingView(directResult?.debug?.trackingViewSample||directResult?.debug?.summarySample||'',{...shipment,mawb,flightNo:direct?.flightNo||shipment.flightNo,flightDate:direct?.flightDate||shipment.flightDate})){
     const eta=await trackFlightArrivalEstimate({
       flightNo:shipment.flightNo,
       date:shipment.departureDate,
