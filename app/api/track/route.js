@@ -30,6 +30,7 @@ import { kuwaitDatedArrivalEta, applyKuwaitDatedEta } from '../../../lib/kuwaitF
 import { reconcileKuwaitMasterEvents } from '../../../lib/kuwaitMasterEvents.js';
 import { markKuwaitAircraftDeparture } from '../../../lib/kuwaitAircraftDeparture.js';
 import { trackGulfAir } from '../../../lib/gulfAir.js';
+import { trackGulfAirGuest } from '../../../lib/gulfAirTrackingOne.js';
 import { trackGulfAirParcels } from '../../../lib/gulfAirParcels.js';
 import { trackVirgin } from '../../../lib/virgin.js';
 import { trackIndigo } from '../../../lib/indigo.js';
@@ -784,6 +785,28 @@ async function handle(mawb,fallback={}){
     return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
       verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
+  }
+
+  // GF 072: AWB-matched independent live carrier JSON before slow browser sources.
+  if(mawb.startsWith('072-')){
+    const saved=await loadStoredTrackingFallback(mawb);
+    const live=await trackGulfAirGuest(mawb);
+    if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.gulfAirLiveVerifiedAt&&concrete(live.shipment)&&
+      !(Array.isArray(saved.partShipments)&&saved.partShipments.length>1)&&saved.isPartLoad!==true&&saved.partLoad!==true){
+      const shipment=normalizeShipmentTimesToIst(live.shipment);
+      // A stale aggregate response must not regress confirmed final cargo arrival.
+      if((saved.arrivalIsActual===true||['ARRIVED','DELIVERED'].includes(saved.status))&&shipment.arrivalIsActual!==true){
+        console.warn('gulf_guest_stale_movement',mawb);
+      }else{
+        let serverSaved=false;
+        try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
+        catch(e){console.warn('gulf_guest_save_failed',mawb,String(e?.message||e));}
+        return Response.json({ok:true,version:VERSION,provider:'Gulf Air Cargo - Tracking One live carrier data',
+          shipment,serverSaved,liveTracking:true,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
+          verification:{officialPage:shipment.officialTracker,liveVerified:true},debug:{mode:'tracking-one-live',...live.debug}});
+      }
+    }
+    console.warn('gulf_guest_fallback',mawb,live?.reason||'Existing split or final movement requires detailed source');
   }
 
   // G9: same public AWB-matched live JSON flow verified for AF.
