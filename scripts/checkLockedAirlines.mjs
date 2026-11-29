@@ -16,6 +16,9 @@ import { preserveCathayFlight } from '../lib/cathayPreserve.js';
 // Future flight updates remain LIVE; this guards only SOURCE CODE changes.
 // The user may explicitly request an unlock for future Saudia fixes.
 const locked = Object.freeze({
+  // Air France 057: owner-approved temporary lock 2026-11-29. Live tracking remains enabled.
+  'lib/airFrance.js':'deb4949a687e4c4712b9aa5f30aa0cab6c45d55a',
+  'lib/airFranceTrackingOne.js':'24ccfc01b9399c79e3bcac834ba8f694f3085086',
   // Air India (098) official Activity View parser, FOW and movement tracking.
   'lib/airIndia.js':'4227d853694cfc3f615c8d828152decc7c9a9225',
   // Kuwait (229) working live ETA + IST rollover, verified in Mayavi on 2026-10-13.
@@ -403,5 +406,27 @@ for(const [name,source,expected] of [
     changed=true;
   }
 }
+
+// Air France (057): freeze carrier adapters, plus its narrow shared wiring.
+// Live tracking and refresh remain active; unlock only on owner instruction.
+for(const [label,source,fragment] of [
+  ["AF dedicated adapter",sharedRoute,"if(mawb.startsWith('057-')) return trackAirFrance(mawb);"],
+  ["AF live AWB verification",sharedRoute,"if(!direct?.ok||shipment?.mawb!==mawb||!shipment.airFranceLiveVerifiedAt||!concrete(shipment))"],
+  ["AF final leg persistence",sharedRoute,"if(mawb.startsWith('057')&&tracked.airFranceLiveVerifiedAt&&tracked.airFranceFinalLegVerified){"],
+  ["AF final departure fields",sharedRoute,"for(const key of ['finalDepartureOrigin','finalDepartureDestination','finalDepartureIsActual','finalDepartureDate','finalDepartureTime','finalDepartureTimeZone'])if(Object.hasOwn(tracked,key))patch[key]=tracked[key];"],
+  ["AF final destination ETA",sharedRoute,"patch.arrivalDate=tracked.scheduledArrivalDate;patch.arrivalTime=tracked.scheduledArrivalTime;"],
+  ["AF transit status",dashboard,"if(n.startsWith('057-')&&(s==='IN TRANSIT'||(via&&s==='DEPARTED'&&row.finalDepartureIsActual!==true)))return'IN TRANSIT';"],
+  ["AF ETA display",dashboard,"if(rowMawb.startsWith('057-')&&merged.airFranceLiveVerifiedAt&&merged.arrivalIsActual!==true&&merged.scheduledArrivalDate&&merged.scheduledArrivalTime){"],
+  ["AF ETA fields",dashboard,"merged.arrivalDate=merged.scheduledArrivalDate;merged.arrivalTime=merged.scheduledArrivalTime;"],
+  ["AF startup database priority",dashboard,"key.startsWith('141')||key.startsWith('065')||key.startsWith('057');if(!serverAuthoritative"],
+  ["AF live database polling",dashboard,"key.startsWith('141')||key.startsWith('065')||key.startsWith('057')||st>=lt?sr:lr"],
+  ["AF stale browser save guard",kuwaitSaveRoute,"WHEN LEFT(EXCLUDED.awb,3)='057'"],
+  ["AF verified server snapshot priority",kuwaitSaveRoute,"AND COALESCE(EXCLUDED.data->>'airFranceLiveVerifiedAt','')<=COALESCE(mayavi_shipments.data->>'airFranceLiveVerifiedAt','')"],
+]){
+  if(!source.includes(fragment)){
+    console.error('TEMPORARILY LOCKED AIR FRANCE 057 REGRESSION: '+label+'. Explicit owner-approved unlock required.');
+    changed=true;
+  }
+}
 if(changed)process.exit(1);
-console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Air India (098), Cathay (160), Emirates (176), IndiGo (312), Ethiopian (071), and Thai AirAsia (900) locks remain active. Live tracking and refresh remain enabled.');
+console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Air India (098), Cathay (160), Emirates (176), IndiGo (312), Ethiopian (071), Thai AirAsia (900), and Air France (057) locks remain active. Live tracking and refresh remain enabled.');
