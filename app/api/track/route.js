@@ -20,6 +20,7 @@ import { trackAirIndia } from '../../../lib/airIndia.js';
 import { reconcileAirIndiaPartialOffload } from '../../../lib/airIndiaOffloadReconcile.js';
 import { reconcileAirIndiaPartLoads } from '../../../lib/airIndiaPartLoads.js';
 import { trackAirArabia } from '../../../lib/airArabia.js';
+import { trackAirArabiaGuest } from '../../../lib/airArabiaTrackingOne.js';
 import { trackOman } from '../../../lib/oman.js';
 import { trackFlydubai } from '../../../lib/flydubai.js';
 import { trackKuwait } from '../../../lib/kuwait.js';
@@ -123,7 +124,7 @@ async function loadStoredTrackingFallback(mawb=''){
   }catch{return{};}
 }
 async function persistAirIndiaVirginResult(mawb,shipment={}){
-  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')))return{saved:false,skipped:true};
+  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
   const sql=neon(url);
@@ -749,6 +750,22 @@ async function handle(mawb,fallback={}){
     return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
       verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
+  }
+
+  // G9: same public AWB-matched live JSON flow verified for AF.
+  // Use the existing official details adapter only if the guest source fails.
+  if(mawb.startsWith('514-')){
+    const live=await trackAirArabiaGuest(mawb);
+    if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.airArabiaLiveVerifiedAt&&concrete(live.shipment)){
+      const shipment=normalizeShipmentTimesToIst(live.shipment);
+      let serverSaved=false;
+      try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
+      catch(e){console.warn('air_arabia_db_save_failed',mawb,String(e?.message||e));}
+      console.log('air_arabia_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.weight||'',shipment.flightNo||'','saved',serverSaved);
+      return Response.json({ok:true,version:VERSION,provider:'Air Arabia Cargo - Tracking One live carrier data',shipment,serverSaved,liveTracking:true,
+        screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,verification:{officialPage:shipment.officialTracker,liveVerified:true},debug:{mode:'tracking-one-live',...live.debug}});
+    }
+    console.warn('air_arabia_guest_failed',mawb,live?.reason||'NO_VERIFIED_AWB',JSON.stringify(live?.debug||{}));
   }
 
   const airArabiaOfficialOnly=mawb.startsWith('514-');
