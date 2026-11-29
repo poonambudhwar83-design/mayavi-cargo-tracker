@@ -225,6 +225,11 @@ export async function GET(request){
     return {mawb,status:next.status||'',shipmentType:next.shipmentType,trackingSucceeded:Boolean(track?.ok&&track?.shipment),trackingAttempts:trackAttempts||0,saveAttempts:saveCall.attempt,backendOcrUsed:Boolean(next.backendOcrUsed)};
 
   };
+  // Archived BA export masters with missing weight get weight-only retry.
+  // Never move them back to Active or overwrite handover/master-copy flags.
+  const baMissingWeight=saudiaRapid?[]:allRows.filter(r=>normalize(r.mawb||r.awb).startsWith('125-')&&shipmentTypeOf(r.shipmentType)==='EXPORT'&&r.handoverDone===true&&r.masterCopyReceived===true&&(!r.weight||Number(r.weight)===0)).slice(0,12);
+  const baWeightResults=await Promise.allSettled(baMissingWeight.map(r=>fetchJsonWithRetry(origin+'/api/track?mawb='+encodeURIComponent(normalize(r.mawb||r.awb))+'&baWeightOnly=true',{headers:internalHeaders},1,'BA weight-only')));
+  console.log('mayavi_ba_missing_weight_retry',baMissingWeight.length,baWeightResults.filter(x=>x.status==='fulfilled').length);
   const importRows=rows.filter(r=>shipmentTypeOf(r.shipmentType)==='IMPORT');
   const exportRows=rows.filter(r=>shipmentTypeOf(r.shipmentType)==='EXPORT');
   const privateRows=rows.filter(r=>['OTHER_COUNTRIES','OTHER_COUNTRIES_IMPORT'].includes(shipmentTypeOf(r.shipmentType)));
