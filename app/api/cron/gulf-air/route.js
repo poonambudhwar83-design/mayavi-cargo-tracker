@@ -87,18 +87,20 @@ export async function GET(request){
   try{
     const sql=neon(url);
     // Rotate oldest or never-checked 072 AWBs first; include previous months.
-    // Three independent requests run concurrently to stay within the server
-    // timeout, and the next run continues with the oldest unchecked records.
+    // One request per run avoids simultaneous Chromium extraction (ETXTBSY)
+    // and provider throttling. Rotate oldest attempts; missing data wins ties.
     const candidates=await sql`SELECT awb,data FROM mayavi_shipments
       WHERE awb LIKE '072%' AND LENGTH(awb)=11
-      ORDER BY NULLIF(data->>'backendGulfAttemptAt','')::timestamptz ASC NULLS FIRST,awb ASC
-      LIMIT 3`;
+      ORDER BY NULLIF(data->>'backendGulfAttemptAt','')::timestamptz ASC NULLS FIRST,
+        CASE WHEN COALESCE(data->>'weight','')='' OR COALESCE(data->>'flightNo','')='' THEN 0 ELSE 1 END,awb ASC
+      LIMIT 1`;
     // Vercel cron arrives on a protected deployment hostname; that hostname
     // returns 401 for internal tracking calls. Use the public production
     // custom domain while preserving the Gulf-only 072 query.
     const origin=process.env.VERCEL_ENV==='production'
       ?'https://tracker.mayavicargo.com':new URL(request.url).origin;
-    const output=await Promise.allSettled(candidates.map(row=>trackOne(sql,origin,key,row)));
+    const output=[];
+    for(const row of candidates){try{output.push({status:'fulfilled',value:await trackOne(sql,origin,key,row)});}catch(reason){output.push({status:'rejected',reason});}}
     const results=output.map((item,i)=>item.status==='fulfilled'?item.value:
       {mawb:candidates[i]?.awb,verified:false,error:String(item.reason?.message||item.reason).slice(0,250)});
     const summary={ok:true,checkedAt:new Date().toISOString(),selected:candidates.length,

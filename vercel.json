@@ -126,7 +126,7 @@
     },
     {
       "path": "/api/cron/gulf-air",
-      "schedule": "15 * * * *"
+      "schedule": "15,35,55 * * * *"
     },
     {
       "path": "/api/cron/jepo-tracking",

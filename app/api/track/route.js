@@ -188,6 +188,7 @@ async function persistAirIndiaVirginResult(mawb,shipment={}){
     if(value===''||value===null||value===undefined){
       if(mawb.startsWith('098-')&&['MANIFESTED','BUILD UP','EXECUTED','ACCEPTED','FREIGHT ON HAND'].includes(tracked.status)&&airIndiaClearableFields.has(key)&&value==='')continue;
       if(mawb.startsWith('160-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
+      if(mawb.startsWith('072-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
       delete patch[key];
     }
   }
@@ -793,7 +794,9 @@ async function handle(mawb,fallback={}){
     const live=await trackGulfAirGuest(mawb);
     if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.gulfAirLiveVerifiedAt&&concrete(live.shipment)&&
       !(Array.isArray(saved.partShipments)&&saved.partShipments.length>1)&&saved.isPartLoad!==true&&saved.partLoad!==true){
-      const shipment=normalizeShipmentTimesToIst(live.shipment);
+      const gf=live.shipment;
+      const exportRow=String(saved.shipmentType||fallback.shipmentType||'').toUpperCase()==='EXPORT';
+      const shipment=normalizeShipmentTimesToIst(exportRow&&gf.originDepartureDate&&gf.originDepartureTime?{...gf,departureDate:gf.originDepartureDate,departureTime:gf.originDepartureTime,departureTimeZone:gf.originDepartureTimeZone,departureOrigin:gf.origin,departureIsActual:gf.originDepartureIsActual,flightNo:gf.departureFlightNo||gf.flightNo,flightDate:gf.originDepartureDate}:gf);
       // A stale aggregate response must not regress confirmed final cargo arrival.
       if((saved.arrivalIsActual===true||['ARRIVED','DELIVERED'].includes(saved.status))&&shipment.arrivalIsActual!==true){
         console.warn('gulf_guest_stale_movement',mawb);

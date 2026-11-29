@@ -180,6 +180,7 @@ export async function GET(request){
   // from this shared two-hour catch-up job while CX is unavailable.
   const rows=selected.filter(item=>item.scope==='ACTIVE'&&
     !normalize(item.row.mawb||item.row.awb).startsWith('160-')&&
+    !normalize(item.row.mawb||item.row.awb).startsWith('072-')&&
     (!saudiaRapid||normalize(item.row.mawb||item.row.awb).startsWith('065-'))).map(item=>item.row);
   const scopeCounts={
     active:selected.filter(item=>item.scope==='ACTIVE').length,

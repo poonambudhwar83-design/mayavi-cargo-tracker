@@ -327,10 +327,11 @@ assert.ok(gulfCron.includes("'https://tracker.mayavicargo.com'"),
   'Production Gulf Air checks must use the public Mayavi tracker URL.');
 assert.ok(gulfCron.includes("data=data||"), 'Refreshes must preserve existing shipment metadata and manual fields.');
 assert.ok(gulfCron.includes("backendGulfError"), 'Source failure must be saved as technical diagnostic.');
-assert.ok(gulfCron.includes("Promise.allSettled"), 'All current 072 AWBs should be checked in parallel.');
+assert.ok(gulfCron.includes("LIMIT 1"), 'Gulf provider requests must be paced, one AWB per run.');
+assert.ok(!gulfCron.includes("Promise.allSettled(candidates"), 'Do not launch Gulf Chromium lookups concurrently.');
 assert.ok(gulfCron.includes("x-mayavi-internal-key"), 'Scheduled checks must use internal tracking authentication.');
-assert.ok(cronSettings.crons.some(r=>r.path==='/api/cron/gulf-air'&&r.schedule==='15 * * * *'),
-  'Run dedicated Gulf Air status checks each hour without changing JEPO refresh.');
+assert.ok(cronSettings.crons.some(r=>r.path==='/api/cron/gulf-air'&&r.schedule==='15,35,55 * * * *'),
+  'Run three spaced Gulf checks per hour without changing JEPO refresh.');
 assert.ok(cronSettings.crons.some(r=>r.path==='/api/cron/jepo-branches'&&r.schedule==='0 * * * *'),
   'JEPO must run on its user-requested one-hour interval.');
 
