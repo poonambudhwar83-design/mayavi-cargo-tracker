@@ -294,6 +294,14 @@ export async function POST(request){
             'duplicateCount',COALESCE((mayavi_shipments.data->>'duplicateCount')::integer,0),
             'duplicateAlertAt',COALESCE(mayavi_shipments.data->>'duplicateAlertAt','')
           )) || CASE
+            WHEN LEFT(EXCLUDED.awb,3)='057'
+              AND COALESCE(mayavi_shipments.data->>'airFranceLiveVerifiedAt','')<>''
+              AND COALESCE(EXCLUDED.data->>'airFranceLiveVerifiedAt','')<=COALESCE(mayavi_shipments.data->>'airFranceLiveVerifiedAt','')
+            THEN (
+              SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb)
+              FROM jsonb_each(mayavi_shipments.data)
+              WHERE key=ANY(ARRAY['status','source','flightNo','flightDate','origin','destination','via','pieces','bags','weight','departureDate','departureTime','departureOrigin','departureTimeZone','departureIsActual','arrivalDate','arrivalTime','arrivalTimeZone','arrivalIsActual','arrivalEstimate','arrivalVerifiedAbsent','arrivalTimeSource','scheduledArrivalDate','scheduledArrivalTime','scheduledArrivalTimeZone','finalFlightNo','finalDepartureOrigin','finalDepartureDestination','finalDepartureIsActual','finalDepartureDate','finalDepartureTime','finalDepartureTimeZone','originDepartureDate','originDepartureTime','originDepartureTimeZone','airFranceLiveVerifiedAt','airFranceFinalLegVerified','lastChecked','officialTracker'])
+            )
             -- CX/WY: a stale browser or failed client fetch must not replace
             -- a newer AWB-verified server tracking result. Preserve movement
             -- fields atomically at conflict time, while allowing operator

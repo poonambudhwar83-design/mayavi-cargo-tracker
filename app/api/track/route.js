@@ -163,6 +163,14 @@ async function persistAirIndiaVirginResult(mawb,shipment={}){
       delete patch[key];
     }
   }
+  // AF: refresh explicit final-leg evidence; never retain earlier leg as final departure.
+  if(mawb.startsWith('057')&&tracked.airFranceLiveVerifiedAt&&tracked.airFranceFinalLegVerified){
+    for(const key of ['finalDepartureOrigin','finalDepartureDestination','finalDepartureIsActual','finalDepartureDate','finalDepartureTime','finalDepartureTimeZone'])if(Object.hasOwn(tracked,key))patch[key]=tracked[key];
+    if(tracked.arrivalEstimate===true&&tracked.scheduledArrivalDate&&tracked.scheduledArrivalTime){
+      patch.arrivalDate=tracked.scheduledArrivalDate;patch.arrivalTime=tracked.scheduledArrivalTime;
+      patch.arrivalTimeZone=tracked.scheduledArrivalTimeZone||'IST';patch.arrivalVerifiedAbsent=false;patch.arrivalIsActual=false;
+    }
+  }
   // Flydubai: do not retain an old, unverified gross weight after successful
   // AWB-matched live tracking. Await Show Details or complete RCF master kg.
   // This deliberately affects prefix 141 only; operator flags are untouched.
