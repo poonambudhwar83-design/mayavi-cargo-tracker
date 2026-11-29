@@ -228,7 +228,12 @@ export async function GET(request){
   // Archived BA export masters with missing weight get weight-only retry.
   // Never move them back to Active or overwrite handover/master-copy flags.
   const baMissingWeight=saudiaRapid?[]:allRows.filter(r=>normalize(r.mawb||r.awb).startsWith('125-')&&shipmentTypeOf(r.shipmentType)==='EXPORT'&&r.handoverDone===true&&r.masterCopyReceived===true&&(!r.weight||Number(r.weight)===0)).slice(0,12);
-  const baWeightResults=await Promise.allSettled(baMissingWeight.map(r=>fetchJsonWithRetry(origin+'/api/track?mawb='+encodeURIComponent(normalize(r.mawb||r.awb))+'&baWeightOnly=true',{headers:internalHeaders},1,'BA weight-only')));
+  const baWeightResults=[];
+  // Respect provider throttling; defer remaining masters to the next scheduled run.
+  for(const row of baMissingWeight.slice(0,3)){
+    try{const value=await fetchJsonWithRetry(origin+'/api/track?mawb='+encodeURIComponent(normalize(row.mawb||row.awb))+'&baWeightOnly=true',{headers:internalHeaders},1,'BA weight-only');baWeightResults.push({status:'fulfilled',value});}
+    catch(error){baWeightResults.push({status:'rejected',reason:String(error?.message||error)});if(/429/.test(String(error?.message||error)))break;}
+  }
   console.log('mayavi_ba_missing_weight_retry',baMissingWeight.length,baWeightResults.filter(x=>x.status==='fulfilled').length);
   const importRows=rows.filter(r=>shipmentTypeOf(r.shipmentType)==='IMPORT');
   const exportRows=rows.filter(r=>shipmentTypeOf(r.shipmentType)==='EXPORT');

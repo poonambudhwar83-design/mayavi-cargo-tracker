@@ -101,6 +101,11 @@ function viaForRow(row={}){
     const via=[...new Set((stops.length?stops:saved).filter(code=>code!==origin&&code!==destination))];
     if(via.length)return via.join(' / ');
   }
+  if(n.startsWith('125-')){
+    const stops=String(row.via||'').toUpperCase().match(/\b[A-Z]{3}\b/g)||[];
+    const other=[row.transitAirport,row.departureDestination,row.finalFlightOrigin].map(airportCode);
+    return [...new Set([...stops,...other].filter(code=>code&&code!==origin&&code!==destination))].join(' / ');
+  }
   // The old generic fallback displayed KWI itself as a VIA on direct
   // KU381 KWI -> DEL, which in turn incorrectly labelled DEP as IN TRANSIT.
   if(n.startsWith('229-')&&origin==='KWI'&&destination==='DEL'){

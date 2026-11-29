@@ -138,7 +138,12 @@ async function britishWeightOnly(mawb){
  const saved=await loadStoredTrackingFallback(mawb);
  if(saved.shipmentType!=='EXPORT')return Response.json({ok:false,error:'Existing BA export master required'},{status:404});
  if(positiveBritishKg(saved.weight))return Response.json({ok:true,mawb,weight:saved.weight,alreadyPresent:true,serverSaved:false});
- const v=await trackBritishWeight(mawb);
+ let v=await trackBritishWeight(mawb);
+ if(!v.ok&&!/429/.test(String(v.reason))){
+   const direct=await trackBritishEntry(mawb).catch(()=>null);
+   const kg=direct?.ok&&direct.shipment?.mawb===mawb?positiveBritishKg(direct.shipment.weight):'';
+   if(kg)v={ok:true,mawb,weight:kg,weightSource:'IAG Cargo official AWB weight',baWeightVerifiedAt:new Date().toISOString()};
+ }
  if(!v.ok)return Response.json({ok:false,mawb,trackingError:v.reason},{status:503});
  const serverSaved=await persistBritishWeight(mawb,v);
  return Response.json({...v,serverSaved,liveTracking:true});
@@ -993,8 +998,8 @@ async function handle(mawb,fallback={}){
   // just because today's official page omits that field.
   if(britishFastPath){
     const officialWeight=direct?.mawb===mawb?positiveBritishKg(direct.weight):'';
-    const verified=officialWeight?{mawb,weight:officialWeight,weightSource:'IAG Cargo official AWB weight',baWeightVerifiedAt:new Date().toISOString()}:await trackBritishWeight(mawb);
     const stored=await loadStoredTrackingFallback(mawb);
+    const verified=officialWeight?{mawb,weight:officialWeight,weightSource:'IAG Cargo official AWB weight',baWeightVerifiedAt:new Date().toISOString()}:positiveBritishKg(stored.weight)?null:await trackBritishWeight(mawb);
     shipment.weight=verified?.weight||positiveBritishKg(stored.weight)||positiveBritishKg(effectiveFallback.weight)||'';
     if(verified?.weight&&verified.baWeightVerifiedAt){
       shipment.weightSource=verified.weightSource;shipment.baWeightVerifiedAt=verified.baWeightVerifiedAt;
