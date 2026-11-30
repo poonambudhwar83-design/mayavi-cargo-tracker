@@ -178,13 +178,13 @@ export async function GET(request){
   // continue to be displayed and remain editable but do not trigger carrier calls.
   // Dedicated CX cron owns Cathay: do not launch duplicate full browser probes
   // from this shared two-hour catch-up job while CX is unavailable.
-  const rows=selected.filter(item=>item.scope==='ACTIVE'&&
+  const rows=selected.filter(item=>(item.scope==='ACTIVE'||(item.scope==='CLEARED_RECENT'&&shipmentTypeOf(item.row.shipmentType)==='EXPORT'))&&
     !normalize(item.row.mawb||item.row.awb).startsWith('160-')&&
     !normalize(item.row.mawb||item.row.awb).startsWith('072-')&&
     (!saudiaRapid||normalize(item.row.mawb||item.row.awb).startsWith('065-'))).map(item=>item.row);
   const scopeCounts={
     active:selected.filter(item=>item.scope==='ACTIVE').length,
-    clearedLast72Hours:selected.filter(item=>item.scope==='CLEARED_RECENT').length,
+    recentlyCompleted:selected.filter(item=>item.scope==='CLEARED_RECENT').length,
     skippedArchived:selected.filter(item=>item.scope==='SKIP').length
   };
   console.log('mayavi_air_cron_started',JSON.stringify({selected:rows.length,scopeCounts,at:new Date().toISOString()}));
