@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import StocksDashboard from './StocksDashboard.js';
+import StocksResearch from './StocksResearch.js';
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 const initial=(date=today(),opening='')=>({date,opening,deposit:'0',withdrawal:'0',closing:'',remarks:''});
 const paisa=v=>Math.round(Number(v)*100);
@@ -31,4 +32,4 @@ function ActualLedger(){
  <h3>Daily balance history</h3><div style={{overflowX:'auto',background:'#fff'}}><table style={{borderCollapse:'collapse',whiteSpace:'nowrap',width:'100%',fontSize:13}}><thead><tr>{['Date','Opening','Bank → Groww','Groww → Bank','Closing / next opening','P&L','Cumulative','Remarks','Edit'].map(x=><th key={x} style={{textAlign:'left',padding:9,background:'#e2e8f0'}}>{x}</th>)}</tr></thead><tbody>{[...computed].reverse().map(r=><tr key={r.date} style={{borderBottom:'1px solid #cbd5e1'}}>{[r.date,rupees(paisa(r.opening)),rupees(paisa(r.deposit)),rupees(paisa(r.withdrawal)),r.end===null?'Pending':rupees(paisa(r.end))+(r.estimated?' (est.)':''),rupees(r.pl),rupees(r.cumulative),r.remarks+(r.gap?' · Next opening differs — reconcile overnight balance':'')].map((v,i)=><td key={i} style={{padding:9,color:i===5?tone(r.pl):i===6?tone(r.cumulative):'#172554',fontWeight:i===5||i===6?700:400}}>{v}</td>)}<td><button style={button} onClick={()=>{setForm(forDate(r.date,rows));setNotice('');}}>Edit</button></td></tr>)}</tbody></table>{!rows.length&&<p style={{padding:12}}>No saved entries yet.</p>}</div>
  </main>;
 }
-export default function StocksWithActualLedger(){const [tab,setTab]=useState('stocks');return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['books','Books Strategy'],['actual','Daily Actual P&L']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav>{tab==='actual'?<ActualLedger/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
+export default function StocksWithActualLedger(){const [tab,setTab]=useState('stocks');return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['books','Books Strategy'],['research','Strategy Research & Backtest'],['actual','Daily Actual P&L']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav>{tab==='actual'?<ActualLedger/>:tab==='research'?<StocksResearch/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
