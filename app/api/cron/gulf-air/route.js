@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
+import {exportAutoTrackingAllowed} from '../../../../lib/autoRefreshScope.js';
 import {safeAirlineMovementPatch} from '../../../../lib/activeAirlineCron.js';
 import {mergePartMail,mergePartCustoms} from '../../../../lib/partMail.js';
 import {readableGulfFailure} from '../../../../lib/gulfAirDiagnostics.js';
@@ -89,11 +90,12 @@ export async function GET(request){
     // Rotate oldest or never-checked 072 AWBs first; include previous months.
     // One request per run avoids simultaneous Chromium extraction (ETXTBSY)
     // and provider throttling. Rotate oldest attempts; missing data wins ties.
-    const candidates=await sql`SELECT awb,data FROM mayavi_shipments
+    const allCandidates=await sql`SELECT awb,data FROM mayavi_shipments
       WHERE awb LIKE '072%' AND LENGTH(awb)=11
       ORDER BY NULLIF(data->>'backendGulfAttemptAt','')::timestamptz ASC NULLS FIRST,
         CASE WHEN COALESCE(data->>'weight','')='' OR COALESCE(data->>'flightNo','')='' THEN 0 ELSE 1 END,awb ASC
-      LIMIT 1`;
+      `; 
+    const candidates=allCandidates.filter(row=>exportAutoTrackingAllowed(row.data)).slice(0,1);
     // Vercel cron arrives on a protected deployment hostname; that hostname
     // returns 401 for internal tracking calls. Use the public production
     // custom domain while preserving the Gulf-only 072 query.
