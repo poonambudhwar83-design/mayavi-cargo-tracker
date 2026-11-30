@@ -1,4 +1,3 @@
-import { exportAutoTrackingAllowed } from '../../../../lib/autoRefreshScope.js';
 import { neon } from '@neondatabase/serverless';
 import { trackEthiopian } from '../../../../lib/ethiopian.js';
 import { markEthiopianReschedulePending } from '../../../../lib/ethiopianReschedule.js';
@@ -98,10 +97,9 @@ export async function GET(request){
   if(!db)return Response.json({ok:false,error:'Database unavailable'},{status:503});
   try{
     const sql=neon(db);
-    const candidates=await sql`SELECT awb,data FROM mayavi_shipments
+    const rows=await sql`SELECT awb,data FROM mayavi_shipments
       WHERE awb LIKE '071%' AND COALESCE(data->>'customsCleared','false')!='true'
-      ORDER BY updated_at DESC`;
-    const rows=candidates.filter(row=>exportAutoTrackingAllowed(row.data)).slice(0,20);
+      ORDER BY updated_at DESC LIMIT 20`;
     const results=[];
     for(let i=0;i<rows.length;i+=3){
       const batch=await Promise.allSettled(rows.slice(i,i+3).map(r=>refreshOne(sql,r)));
