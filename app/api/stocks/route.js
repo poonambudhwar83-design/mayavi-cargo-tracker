@@ -326,6 +326,7 @@ export async function GET(request){
 try{
 if(new URL(request.url).searchParams.get('paperClose')==='1')return await closePaperCron(request);
 const query=new URL(request.url).searchParams,cron=query.get('sunilCron')==='1',regularCron=query.get('regularCron')==='1';
+if(cron||query.get('sunil')==='1'||query.get('sunilStatus')==='1')return json({ok:false,error:'Sunil strategy retired; no new scans or entries.'},410);
 if(regularCron&&(cron||!process.env.CRON_SECRET||request.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET||!['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(query.get('symbol'))||[...query.keys()].some(k=>!['regularCron','symbol','paperUser','scan'].includes(k))))return json({ok:false,error:'Unauthorized'},401);
 if(cron&&(!process.env.CRON_SECRET||request.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET||query.get('sunil')!=='1'||query.get('symbol')!=='BANKNIFTY'||query.has('strikeSide')))return json({ok:false,error:'Unauthorized'},401);
 const session=cron||regularCron?null:readSession(request);if(!cron&&!regularCron&&session?.role!=='admin')return json({ok:false,error:'Admin access required.'},403);
