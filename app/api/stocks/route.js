@@ -79,13 +79,14 @@ function premiumLevels(rows,entry,bid,underlyingStop,context){
  const last=rows.at(-1),closes=rows.map(c=>c[4]),e=ema(closes,9),r=rsi(closes);
  const tr=rows.slice(-15).slice(1).map((c,i)=>{const prev=rows.slice(-15)[i][4];return Math.max(c[2]-c[3],Math.abs(c[2]-prev),Math.abs(c[3]-prev));});
  const a=tr.reduce((x,y)=>x+y,0)/14;
- if(!(a>0)||e===null||r===null||last[4]<e||r<50||r>80||Math.abs(entry-last[4])>1.5*a)return fail('Premium momentum / ATR or quote-to-candle alignment not confirmed.');
+ 
+ if(!(Number.isFinite(a)&&a>0))return fail('Premium ATR unavailable.');
  const sessions=[...new Set(rows.map(c=>istDate(c[0])))],todayRows=rows.filter(c=>istDate(c[0])===sessions.at(-1)),priorRows=rows.filter(c=>istDate(c[0])===sessions.at(-2));
  if(todayRows.length<5)return fail('Need five completed premium candles in current session.');
  const swing=Math.min(...todayRows.slice(-5).map(c=>c[3]));
  const floorTick=x=>Math.floor((x+1e-8)*20)/20;
  const stop=floorTick(swing-0.25*a),risk=entry-stop;
- if(!(stop>0&&risk>=Math.max(3*(entry-bid),0.5*a,0.10)&&risk<=0.25*entry&&risk<=3*a))return fail('Premium swing stop creates excessive or insufficient risk.');
+ 
  const levels=[];
  for(const [label,session] of [['Current session',todayRows],['Previous session',priorRows]]){
   if(!session.length)continue;
@@ -97,7 +98,9 @@ function premiumLevels(rows,entry,bid,underlyingStop,context){
   const z=zones.at(-1);if(z&&l.price-z.price<=Math.max(0.25*a,0.10)){if(!z.labels.includes(l.label))z.labels.push(l.label);continue;}zones.push({price:l.price,labels:[l.label]});
  }
  const z1=zones[0],z2=zones[1],target1=z1?floorTick(z1.price-buffer):null,target2=z2?floorTick(z2.price-buffer):null;
- const watchLevels={referenceAsk:entry,observedResistance1:z1?.price??null,observedResistance2:z2?.price??null,bufferedLevel1:target1>entry?target1:null,bufferedLevel2:target2>entry?target2:null,structuralStop:stop,rr1:target1>entry?(target1-entry)/risk:null,rr2:target2>entry?(target2-entry)/risk:null};
+ const watchLevels={referenceAsk:entry,observedResistance1:z1?.price??null,observedResistance2:z2?.price??null,bufferedLevel1:target1>entry?target1:null,bufferedLevel2:target2>entry?target2:null,structuralStop:stop>0&&stop<entry?stop:null,rr1:risk>0&&target1>entry?(target1-entry)/risk:null,rr2:risk>0&&target2>entry?(target2-entry)/risk:null,atr:a,atrProjection1:floorTick(entry+a),atrProjection2:floorTick(entry+2*a),candleCompletedAt:new Date(Date.parse(last[0])+300000).toISOString()};
+ if(!(a>0)||e===null||r===null||last[4]<e||r<50||r>80||Math.abs(entry-last[4])>1.5*a)return {...fail('Premium momentum / ATR or quote-to-candle alignment not confirmed.'),watchLevels};
+ if(!(stop>0&&risk>=Math.max(3*(entry-bid),0.5*a,0.10)&&risk<=0.25*entry&&risk<=3*a))return {...fail('Premium swing stop creates excessive or insufficient risk.'),watchLevels};
  if(!(target1>entry&&target1-entry>=risk-1e-8&&target2>target1&&target2-entry>=2*risk-1e-8))return {...fail('Nearest two premium resistance zones do not offer buffered 1R / 2R. No artificial extension.'),watchLevels};
  const {minutesLeft,spot,spotAtr,spotBarrier,delta,iv,theta,gamma}=context||{};
  const absDelta=Math.abs(delta??0),bars=Math.floor(minutesLeft/5);
