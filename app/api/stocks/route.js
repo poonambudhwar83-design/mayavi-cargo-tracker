@@ -230,6 +230,24 @@ async function commoditySnapshot(symbol){
  return json({ok:true,symbol,future:f,expiry,strike,call:quotes[0],put:quotes[1],candles,chainAvailable,historyError,chainError,entryEnabled:false,asOf:new Date().toISOString()});
 }
 
+// Directional research only. This never creates or changes an entry signal.
+function marketOutlook({rows=[],sessionRows=[],previousClose=null,openingHigh=null,openingLow=null,live=false,aligned=false,sessionDate=null}={}){
+ const last=rows.at(-1),closes=rows.map(c=>c[4]),price=last?.[4],ind=technical(rows);
+ const e9=ema(closes,9),e21=ema(closes,21),r=rsi(closes);
+ const high=sessionRows.length?Math.max(...sessionRows.map(c=>c[2])):null,low=sessionRows.length?Math.min(...sessionRows.map(c=>c[3])):null;
+ const compare=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?a>b?1:a<b?-1:0:null;
+ const factors=[['EMA 9 / 21',compare(e9,e21)],['RSI 14',r===null?null:r>55?1:r<45?-1:0],['MACD histogram',compare(ind.macdHist,0)],['Supertrend',compare(price,ind.supertrend)],['Close vs session midpoint',high===null?null:compare(price,(high+low)/2)]];
+ const valid=factors.filter(x=>x[1]!==null),bull=valid.filter(x=>x[1]>0).length,bear=valid.filter(x=>x[1]<0).length;
+ const historicalBias=valid.length<4?'UNAVAILABLE':bull>=4?'BULLISH':bear>=4?'BEARISH':'MIXED';
+ const gap=Number.isFinite(previousClose)&&previousClose>0&&sessionRows.length?100*(sessionRows[0][1]-previousClose)/previousClose:null;
+ const afterOpening=sessionRows.slice(3),tail=afterOpening.slice(-2),orbReady=tail.length===2&&Date.parse(tail[1][0])-Date.parse(tail[0][0])===300000&&Number.isFinite(openingHigh)&&Number.isFinite(openingLow);
+ const above=orbReady&&tail.every(c=>c[4]>openingHigh),below=orbReady&&tail.every(c=>c[4]<openingLow);
+ const lastCross=afterOpening.at(-2),current=afterOpening.at(-1);
+ const reversal=Boolean(lastCross&&current&&Number.isFinite(openingHigh)&&Number.isFinite(openingLow)&&((lastCross[4]>openingHigh&&current[4]<=openingHigh)||(lastCross[4]<openingLow&&current[4]>=openingLow)));
+ const direction=!live||!aligned?'UNCONFIRMED':!orbReady?'WAIT FOR OPENING CONFIRMATION':above&&bull>=4?'BULLISH':below&&bear>=4?'BEARISH':'MIXED / RANGE';
+ return {mode:live?'INTRADAY':'HISTORICAL',sessionDate,bias:historicalBias,direction,bull,bear,available:valid.length,gapPct:gap,openingHigh,openingLow,reversal,factors:factors.map(([label,v])=>({label,bias:v===null?'Unavailable':v>0?'Bullish':v<0?'Bearish':'Neutral'})),note:'Technical context only; not a probability or an entry signal. Global cues are not included.'};
+}
+
 function marketClock(now=Date.now()){
  const local=new Date(now+19800000),minute=local.getUTCHours()*60+local.getUTCMinutes(),weekday=![0,6].includes(local.getUTCDay()),end=Math.min(930,Math.floor(minute/5)*5);
  return {inHours:weekday&&minute>=555&&minute<930,hasSessionCandles:weekday&&minute>=560,endTime:String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0')+':00'};
@@ -267,7 +285,7 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
  const spot=last?.[4]??chainSpot,atm=chain.length&&chainSpot>0?chain.reduce((a,b)=>Math.abs(a.strike-chainSpot)<=Math.abs(b.strike-chainSpot)?a:b):null;
  const sum=side=>chain.length&&chain.every(x=>x[side]?.oi!=null)?chain.reduce((a,x)=>a+Number(x[side].oi),0):null;
  const coi=sum('ce'),poi=sum('pe'),a=all.map(c=>c[4]),high=candles.length?Math.max(...candles.map(c=>c[2])):null,low=candles.length?Math.min(...candles.map(c=>c[3])):null,pivot=last&&high!==null?(high+low+last[4])/3:null;
- return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
+ return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
   signal:{side:'WAIT',reason:reason+' — research only; no new paper entry.'},candles,
   history:{sessions:new Set(all.map(c=>istDate(c[0]))).size,candles:all.length,from:all[0]?istDate(all[0][0]):null,to:sessionDate,completedToday:sessionDate===today?candles.length:0},
   metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
@@ -525,7 +543,8 @@ const precision=precisionResearch({rows:closed,signal,scores,leg:leg||{},fresh:c
 const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision}}:signal;
 if(paperAvailable){try{if(paperActive){await observePaper(sql,paperUser,paperActive,paperLeg,expiry,mins,candleFresh&&indexAligned&&last?{close:last[4],completedAt:Date.parse(last[0])+300000}:null);}else if(inHours&&mins<910&&candleFresh&&indexAligned&&providerCooldownUntil<=Date.now()){await registerPaper(sql,paperUser,today,symbol,expiry,precisionTaggedSignal,conditionalPlan,best?atm[best].key:null);}}catch{paperError='Paper tracking update unavailable';}}
 const atmQuote={strike:atm.strike,ce:atm.ce,pe:atm.pe};
-if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,expiry,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
-return json({ok:true,symbol,spot,dataCheck,expiry,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
+const outlook=marketOutlook({rows:closed,sessionRows:todayClosed,previousClose,openingHigh,openingLow,live:inHours&&candleFresh,aligned:indexAligned,sessionDate:today});
+if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,expiry,outlook,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
+return json({ok:true,symbol,spot,dataCheck,expiry,outlook,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
 }catch(e){return json({ok:false,error:/^Market provider/.test(e?.message||'')?e.message:'Market data or authentication temporarily unavailable.'},503);}
 }
