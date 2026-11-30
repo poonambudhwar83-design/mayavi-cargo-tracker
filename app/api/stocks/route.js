@@ -1,3 +1,4 @@
+import {mayaviEntryQuality} from '../../../lib/stocksMayaviQuality.mjs';
 import {precisionResearchV3,wilderTrend} from '../../../lib/stocksPrecisionResearch.mjs';
 import {performanceResearch,historicalProxySignal,replayExpiry} from '../../../lib/stocksExpiryResearch.mjs';
 import {initZero,expireZero,activeZero,registerZero,observeZero,zeroReport} from '../../../lib/stocksZeroHeroLedger.mjs';
@@ -575,9 +576,11 @@ const gates=[
 {label:'Fresh aligned futures VWAP and ATM delta',ok:Boolean(best&&researchChecks[3][best]&&researchChecks[4][best])},
 {label:'Provider cooldown and quote recheck',ok:providerCooldownUntil<=Date.now()&&Number.isFinite(qt)&&Date.now()-qt<120000}
 ];
-const weighted={scores,score,side:best?.toUpperCase()||'NEUTRAL',tier,breakdown,gates,availablePoints:breakdown.filter(x=>x.available).reduce((a,x)=>a+x.max,0)};
+const mayaviQuality=mayaviEntryQuality({side:best,setup:best?setups[best]:null,sessionRows:todayClosed,openingHigh,openingLow,triggerHigh,triggerLow,atr,spot,indexLtp,ema9:e9,scoreMargin:Math.abs(scores.ce-scores.pe),entry,bid:leg?.bid,stop,target1,target2:target,quoteTime:qt});
+gates.push(...mayaviQuality.gates);
+const weighted={scores,score,side:best?.toUpperCase()||'NEUTRAL',tier,breakdown,gates,mayaviQuality,availablePoints:breakdown.filter(x=>x.available).reduce((a,x)=>a+x.max,0)};
 let signal={side:'WAIT',reason:score<75?'Weighted score below 75/100.':!best?'Directional scores tied.':'Entry blocked: '+gates.filter(x=>!x.ok).map(x=>x.label).join('; ')+'.'};
-if(best&&score>=75&&gates.every(x=>x.ok)){const direction=best.toUpperCase();signal={side:direction,strike:atm.strike,key:leg.key,entry,stop,target,target1,score,tier,pattern:setups[best],spotStop,technicalPlan,quoteTime:new Date(qt).toISOString(),reason:'TECH V3 '+score+'/100; '+setups[best]+'. '+technicalPlan.reason+' T2 reward/risk '+technicalPlan.rr.toFixed(2)+'; trail after T1; gross excluding costs.'};}
+if(best&&score>=75&&gates.every(x=>x.ok)){const direction=best.toUpperCase();signal={side:direction,strike:atm.strike,key:leg.key,entry,stop,target,target1,score,tier,pattern:setups[best],spotStop,technicalPlan:{...technicalPlan,mayaviQuality},quoteTime:new Date(qt).toISOString(),reason:'TECH V3 + MAYAVI V4 QUALITY '+score+'/100; '+setups[best]+'. '+technicalPlan.reason+' T2 reward/risk '+technicalPlan.rr.toFixed(2)+'; trail after T1; gross excluding costs.'};}
 // Show a non-executable planning scenario only for a favorable directional score.
 // Never substitute last traded price for executable ask; mandatory entry gates are unchanged.
 const liquidAsk=quoteFresh&&gates[6].ok&&risk>0&&target-entry>=2*risk-1e-8;
