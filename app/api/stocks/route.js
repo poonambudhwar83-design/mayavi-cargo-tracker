@@ -248,6 +248,21 @@ function marketOutlook({rows=[],sessionRows=[],previousClose=null,openingHigh=nu
  return {mode:live?'INTRADAY':'HISTORICAL',sessionDate,bias:historicalBias,direction,bull,bear,available:valid.length,gapPct:gap,openingHigh,openingLow,reversal,factors:factors.map(([label,v])=>({label,bias:v===null?'Unavailable':v>0?'Bullish':v<0?'Bearish':'Neutral'})),note:'Technical context only; not a probability or an entry signal. Global cues are not included.'};
 }
 
+// Planning watch only. Listed contracts, never inferred opening premiums or trade entries.
+function expectedOptionWatch({symbol,expiry,today,chain=[],atm,openingSpot=null,historical=false}){
+ const option=(pair,side)=>{const leg=pair?.[side];return leg?.key?{strike:pair.strike,key:leg.key,ltp:leg.quoteLtp??leg.ltp??null,quoteTime:leg.quoteTime??null}:null;};
+ const base=atm?{ce:option(atm,'ce'),pe:option(atm,'pe')}:null;
+ let sunil=null;
+ if(symbol==='BANKNIFTY'&&expiry>today&&chain.length){
+  const ref=Number.isFinite(openingSpot)&&openingSpot>0?openingSpot:atm?.strike;
+  if(Number.isFinite(ref)&&ref>=chain[0].strike&&ref<=chain.at(-1).strike){
+   const pair=chain.reduce((a,b)=>Math.abs(a.strike-ref)<=Math.abs(b.strike-ref)?a:b);
+   sunil={ce:option(pair,'ce'),pe:option(pair,'pe'),reference:ref,openingVerified:Number.isFinite(openingSpot)&&openingSpot>0};
+  }
+ }
+ return {expiry,historical,base,sunil};
+}
+
 function marketClock(now=Date.now()){
  const local=new Date(now+19800000),minute=local.getUTCHours()*60+local.getUTCMinutes(),weekday=![0,6].includes(local.getUTCDay()),end=Math.min(930,Math.floor(minute/5)*5);
  return {inHours:weekday&&minute>=555&&minute<930,hasSessionCandles:weekday&&minute>=560,endTime:String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0')+':00'};
@@ -285,7 +300,7 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
  const spot=last?.[4]??chainSpot,atm=chain.length&&chainSpot>0?chain.reduce((a,b)=>Math.abs(a.strike-chainSpot)<=Math.abs(b.strike-chainSpot)?a:b):null;
  const sum=side=>chain.length&&chain.every(x=>x[side]?.oi!=null)?chain.reduce((a,x)=>a+Number(x[side].oi),0):null;
  const coi=sum('ce'),poi=sum('pe'),a=all.map(c=>c[4]),high=candles.length?Math.max(...candles.map(c=>c[2])):null,low=candles.length?Math.min(...candles.map(c=>c[3])):null,pivot=last&&high!==null?(high+low+last[4])/3:null;
- return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
+ return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,expectedWatch:expectedOptionWatch({symbol,expiry:requested,today,chain,atm,historical:true}),outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
   signal:{side:'WAIT',reason:reason+' — research only; no new paper entry.'},candles,
   history:{sessions:new Set(all.map(c=>istDate(c[0]))).size,candles:all.length,from:all[0]?istDate(all[0][0]):null,to:sessionDate,completedToday:sessionDate===today?candles.length:0},
   metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
@@ -544,7 +559,8 @@ const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technic
 if(paperAvailable){try{if(paperActive){await observePaper(sql,paperUser,paperActive,paperLeg,expiry,mins,candleFresh&&indexAligned&&last?{close:last[4],completedAt:Date.parse(last[0])+300000}:null);}else if(inHours&&mins<910&&candleFresh&&indexAligned&&providerCooldownUntil<=Date.now()){await registerPaper(sql,paperUser,today,symbol,expiry,precisionTaggedSignal,conditionalPlan,best?atm[best].key:null);}}catch{paperError='Paper tracking update unavailable';}}
 const atmQuote={strike:atm.strike,ce:atm.ce,pe:atm.pe};
 const outlook=marketOutlook({rows:closed,sessionRows:todayClosed,previousClose,openingHigh,openingLow,live:inHours&&candleFresh,aligned:indexAligned,sessionDate:today});
-if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,expiry,outlook,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
-return json({ok:true,symbol,spot,dataCheck,expiry,outlook,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
+const expectedWatch=expectedOptionWatch({symbol,expiry,today,chain,atm,openingSpot:sunilOpening?.[1],historical:!inHours||!candleFresh});
+if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
+return json({ok:true,symbol,spot,dataCheck,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
 }catch(e){return json({ok:false,error:/^Market provider/.test(e?.message||'')?e.message:'Market data or authentication temporarily unavailable.'},503);}
 }
