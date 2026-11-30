@@ -81,6 +81,9 @@
     },
     "app/api/cron/export-departure/route.js": {
       "maxDuration": 120
+    },
+    "app/api/cron/regular-paper/route.js": {
+      "maxDuration": 120
     }
   },
   "crons": [
@@ -159,6 +162,10 @@
     {
       "path": "/api/cron/export-departure",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/regular-paper",
+      "schedule": "* 3-10 * * 1-5"
     }
   ]
 }
