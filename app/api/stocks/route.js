@@ -587,7 +587,7 @@ const expectedPlan=(()=>{
  const w=technicalPlan.watchLevels;
  const tick=v=>Math.floor((v+1e-8)*20)/20;
  if(technicalPlan.ok&&technicalPlan.target1>entry&&technicalPlan.target>technicalPlan.target1)return {entry,target1:technicalPlan.target1,target2:technicalPlan.target,stop:technicalPlan.stop,source:'PREMIUM_RESISTANCE',note:'Technical levels only; other entry gates pending.'};
- if(w?.bufferedLevel1>entry&&w?.bufferedLevel2>w.bufferedLevel1)return {entry,target1:w.bufferedLevel1,target2:w.bufferedLevel2,stop:w.structuralStop,source:'PREMIUM_RESISTANCE',note:'Observed resistance levels; reward/risk or entry gates may fail.'};
+ if(w?.bufferedLevel1>entry)return {entry,target1:w.bufferedLevel1,target2:w.bufferedLevel2>w.bufferedLevel1?w.bufferedLevel2:null,stop:w.structuralStop,source:'PREMIUM_RESISTANCE',note:w.bufferedLevel2>w.bufferedLevel1?'Observed resistance levels; reward/risk or entry gates may fail.':'Only first resistance verified; T2 unavailable. No invented second target.'};
  const premiumAtr=w?.atr;
  const delta=Math.abs(leg?.delta??0);
  const proxy=indexAligned&&atr>0&&delta>0&&delta<=1?atr*delta:null;
@@ -622,7 +622,28 @@ if(expiryGates.every(x=>x.ok)){
 const shortlist=cheap[best].slice(0,2);let timer;try{await Promise.race([Promise.all(shortlist.map(x=>enrich(exchange,x[best]))),new Promise(resolve=>{timer=setTimeout(resolve,4000);})]);}finally{clearTimeout(timer);}
 const selected=shortlist.find(x=>{const l=x[best],age=Date.now()-l.quoteTime;return Number.isFinite(l.quoteTime)&&age>=-10000&&age<30000&&l.ask>=3&&l.ask<=maxCheap&&l.bid>0&&l.ask>=l.bid&&l.ask-l.bid<=Math.min(0.30,l.ask*0.05)+1e-8&&l.volume>0&&providerCooldownUntil<=Date.now();});
 expiryPaper.gates.push({label:'Actual ask ₹3–'+maxCheap+', recent trade <30s and narrow two-sided spread',ok:Boolean(selected)});
-if(selected){const l=selected[best],en=l.ask,sl=Math.floor(en*0.7*20)/20,rr=en-sl;if(sl>0&&rr>0){expiryPaper.signal={mode:'expiry',side:best.toUpperCase(),strike:selected.strike,key:l.key,entry:en,stop:sl,target1:Math.ceil((en+rr)*20)/20,target:Math.ceil((en+2*rr)*20)/20,score,tier,pattern:setups[best],spotStop:best==='ce'?last[4]-atr:last[4]+atr,quoteTime:new Date(l.quoteTime).toISOString(),reason:'High-risk expiry paper setup; entire premium may be lost. Illustrative 1R/2R targets, not a forecast.'};expiryPaper.reason='Paper setup only; full premium at risk.';}}
+if(selected){
+ const l=selected[best],en=l.ask;
+ const zStop=best==='ce'?last[4]-atr:last[4]+atr;
+ if(zeroNifty){
+  // Technical targets must be derived from the selected OTM contract, not ATM
+  // Greeks or fixed-percentage premium projections. Keep expiry entry isolated.
+  const context={...targetContext,minutesLeft:Math.max(0,920-mins),delta:l.delta,iv:l.iv,theta:l.theta,gamma:l.gamma};
+  const plan=await optionTechnicalPlan(exchange,symbol,expiry,selected.strike,best,l,today,zStop,context);
+  const age=Date.now()-l.quoteTime;
+  const verified=Boolean(plan.ok&&plan.target1>en&&plan.target>plan.target1&&plan.stop>0&&plan.stop<en&&age>=0&&age<30000&&providerCooldownUntil<=Date.now());
+  expiryPaper.technicalPlan=plan;
+  expiryPaper.watchLevels=plan.watchLevels||null;
+  expiryPaper.gates.push({label:'Selected OTM premium swing/ATR stop, two buffered resistance targets, delta/remaining-time room and fresh quote: '+plan.reason,ok:verified});
+  if(verified){
+   expiryPaper.signal={mode:'expiry',side:best.toUpperCase(),strike:selected.strike,key:l.key,entry:en,stop:plan.stop,target1:plan.target1,target:plan.target,score,tier,pattern:setups[best],spotStop:zStop,technicalPlan:plan,quoteTime:new Date(l.quoteTime).toISOString(),reason:'Selected OTM option technical targets, not fixed percentage; '+plan.reason+' High-risk paper only.'};
+   expiryPaper.reason='Technical paper setup only; full premium at risk.';
+  }
+ }else{
+  const sl=Math.floor(en*0.7*20)/20,rr=en-sl;
+  if(sl>0&&rr>0){expiryPaper.signal={mode:'expiry',side:best.toUpperCase(),strike:selected.strike,key:l.key,entry:en,stop:sl,target1:Math.ceil((en+rr)*20)/20,target:Math.ceil((en+2*rr)*20)/20,score,tier,pattern:setups[best],spotStop:zStop,quoteTime:new Date(l.quoteTime).toISOString(),reason:'High-risk expiry paper setup; entire premium may be lost. Illustrative 1R/2R targets, not a forecast.'};expiryPaper.reason='Paper setup only; full premium at risk.';}
+ }
+}
 }
 if(!expiryPaper.signal)expiryPaper.reason='WAIT — '+(expiryPaper.gates.filter(x=>!x.ok).map(x=>x.label).join('; ')||'No valid executable price.')+'.';
 }
