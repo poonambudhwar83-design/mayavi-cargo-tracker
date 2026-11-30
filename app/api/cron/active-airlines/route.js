@@ -96,8 +96,18 @@ export async function GET(request){
     const ekDue=activeAirlineCandidates(
       all.filter(row=>digits(row.awb).startsWith('176')),now,2);
     const regular=activeAirlineCandidates(all,now,BATCH_SIZE);
+    // Reserve one slot for a stale export missing departure, even when the
+    // operator already marked handover/master copy complete. Dedicated GF/CX
+    // schedulers and unsupported carrier prefixes remain outside this job.
+    const supportedExportPrefixes=new Set(['098','125','157','176','217','229','232','235','312','514','607','738','807','900','910','932','065','071','074','057','141']);
+    const checkedMs=row=>Math.max(0,...[row.data?.backendCronAttemptAt,row.data?.lastChecked,row.tracking_checked_at].map(x=>Date.parse(x||'')).filter(Number.isFinite));
+    const missingExport=all.filter(row=>{
+      const d=row.data||{},awb=digits(row.awb);
+      return supportedExportPrefixes.has(awb.slice(0,3))&&String(d.shipmentType||'').toUpperCase()==='EXPORT'
+        &&!d.departureTime&&now.getTime()-checkedMs(row)>=60*60*1000;
+    }).sort((a,b)=>checkedMs(a)-checkedMs(b)).slice(0,1);
     const seen=new Set();
-    const selected=[...ekDue,...regular].filter(row=>{
+    const selected=[...ekDue,...missingExport,...regular].filter(row=>{
       if(seen.has(row.awb))return false;
       seen.add(row.awb);return true;
     }).slice(0,BATCH_SIZE);
