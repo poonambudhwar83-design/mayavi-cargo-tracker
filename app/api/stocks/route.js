@@ -57,7 +57,7 @@ const job=(async()=>{const at=Math.max(Date.now(),nextProviderAt);nextProviderAt
 const res=await fetch(url,{headers:{Authorization:'Bearer '+await accessToken(),Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(12000)});
 if(res.status===401){cachedToken=null;tokenUntil=0;}
 if(res.status===429){const raw=res.headers.get('retry-after'),seconds=raw?Number(raw):NaN,date=raw?Date.parse(raw):NaN,wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():60000;providerCooldownUntil=Date.now()+Math.max(60000,wait);throw new Error('Market provider HTTP 429 — rate limit; automatic cooldown active.');}
-if(!res.ok)throw new Error('Market provider HTTP '+res.status+' (check Groww approval or subscription).');const body=await res.json();if(body.status!=='SUCCESS')throw new Error('Market provider did not return successful data.');
+if(!res.ok){console.warn('groww_provider_http',res.status,path);throw new Error('Market provider HTTP '+res.status+' at '+path+' (check request, approval or subscription).');}const body=await res.json();if(body.status!=='SUCCESS')throw new Error('Market provider did not return successful data.');
 providerCache.set(key,{at:Date.now(),payload:body.payload});if(providerCache.size>200){for(const [k,v] of providerCache)if(Date.now()-v.at>60000)providerCache.delete(k);while(providerCache.size>200)providerCache.delete(providerCache.keys().next().value);}return body.payload;})().finally(()=>pendingRequests.delete(key));pendingRequests.set(key,job);return job;}
 function normalizeQuoteTime(v){const n=num(v);let t=n===null?(typeof v==='string'?Date.parse(stamp(v)):NaN):n>=1e15?n/1000:n>=1e12?n:n>=1e9?n*1000:NaN;return Number.isFinite(t)&&t>=Date.UTC(2020,0,1)&&t<=Date.now()+10000?Math.floor(t):null;}
 function bookQuote(q){
@@ -230,6 +230,49 @@ async function commoditySnapshot(symbol){
  return json({ok:true,symbol,future:f,expiry,strike,call:quotes[0],put:quotes[1],candles,chainAvailable,historyError,chainError,entryEnabled:false,asOf:new Date().toISOString()});
 }
 
+function marketClock(now=Date.now()){
+ const local=new Date(now+19800000),minute=local.getUTCHours()*60+local.getUTCMinutes(),weekday=![0,6].includes(local.getUTCDay()),end=Math.min(930,Math.floor(minute/5)*5);
+ return {inHours:weekday&&minute>=555&&minute<930,hasSessionCandles:weekday&&minute>=560,endTime:String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0')+':00'};
+}
+async function saveMarketSnapshot(sql,symbol,expiry,spot,chain,candles){
+ if(!chain?.length||!candles?.length||!spot)return;
+ try{await sql.query("INSERT INTO mayavi_market_watch_snapshots(symbol,expiry,snapshot,captured_at) VALUES($1,$2::date,$3::jsonb,now()) ON CONFLICT(symbol,expiry) DO UPDATE SET snapshot=EXCLUDED.snapshot,captured_at=EXCLUDED.captured_at WHERE mayavi_market_watch_snapshots.captured_at<now()-interval '60 seconds'",[symbol,expiry,JSON.stringify({spot,chain,candles})]);}catch(e){console.warn('market_snapshot_save_failed',symbol);}
+}
+async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted='',reason='Market closed / awaiting completed session candles',historicalRows=null}){
+ const clock=marketClock(now);
+ const historic=historicalRows?Promise.resolve(historicalRows):previousCandles(exchange,symbol,today);
+ const sameDay=clock.hasSessionCandles?provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' '+clock.endTime,candle_interval:'5minute'}):Promise.resolve(null);
+ const cached=sql.query("SELECT expiry::text AS expiry,snapshot,captured_at FROM mayavi_market_watch_snapshots WHERE symbol=$1 AND ($2='' OR expiry::text=$2) ORDER BY captured_at DESC LIMIT 1",[symbol,expiryWanted]).catch(()=>[]);
+ const datesJob=provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year});
+ const [old,dayRows,stored,dates]=await Promise.allSettled([historic,sameDay,cached,datesJob]);
+ const row=stored.status==='fulfilled'?stored.value?.[0]:null;
+ const history=old.status==='fulfilled'?old.value:[],sessionRows=dayRows.status==='fulfilled'?cleanCandles(dayRows.value?.candles):[];
+ const all=cleanCandles([...history,...(row?.snapshot?.candles||[]),...sessionRows]).filter(c=>Date.parse(c[0])+300000<=now);
+ const last=all.at(-1),sessionDate=last?istDate(last[0]):null,candles=all.filter(c=>istDate(c[0])===sessionDate);
+ const expiries=[...new Set((dates.status==='fulfilled'?dates.value?.expiries||[]:[]).filter(e=>typeof e==='string'&&e>=today))].sort();
+ const requested=expiryWanted||expiries[0]||row?.expiry||'';
+ let chain=[],chainSpot=null,chainSource='',chainReceivedAt=null;
+ if(requested&&expiries.includes(requested)){
+  try{const raw=await provider('/v1/option-chain/exchange/'+exchange+'/underlying/'+symbol,{expiry_date:requested});
+   chain=Object.entries(raw?.strikes||{}).filter(([k])=>num(k)!==null).map(([k,v])=>({strike:num(k),ce:parseLeg(v?.CE),pe:parseLeg(v?.PE)})).sort((a,b)=>a.strike-b.strike);
+   chainSpot=num(raw?.underlying_ltp);
+   if(chain.length){chainSource='Groww option chain received outside live-signal mode; exchange timestamp unavailable';chainReceivedAt=new Date().toISOString();}
+  }catch{}
+ }
+ if(!chain.length&&row?.expiry===requested&&row.snapshot?.chain?.length){chain=row.snapshot.chain;chainSpot=row.snapshot.spot;chainSource='Saved Groww snapshot (not live)';chainReceivedAt=row.captured_at;}
+ if(!last&&!chain.length){
+  const failure=[old,dayRows,dates].find(x=>x.status==='rejected'&&/Market provider/i.test(x.reason?.message||''));
+  return json({ok:false,error:failure?.reason?.message||'Market provider historical data and option chain unavailable.'},503);
+ }
+ const spot=last?.[4]??chainSpot,atm=chain.length&&chainSpot>0?chain.reduce((a,b)=>Math.abs(a.strike-chainSpot)<=Math.abs(b.strike-chainSpot)?a:b):null;
+ const sum=side=>chain.length&&chain.every(x=>x[side]?.oi!=null)?chain.reduce((a,x)=>a+Number(x[side].oi),0):null;
+ const coi=sum('ce'),poi=sum('pe'),a=all.map(c=>c[4]),high=candles.length?Math.max(...candles.map(c=>c[2])):null,low=candles.length?Math.min(...candles.map(c=>c[3])):null,pivot=last&&high!==null?(high+low+last[4])/3:null;
+ return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
+  signal:{side:'WAIT',reason:reason+' — research only; no new paper entry.'},candles,
+  history:{sessions:new Set(all.map(c=>istDate(c[0]))).size,candles:all.length,from:all[0]?istDate(all[0][0]):null,to:sessionDate,completedToday:sessionDate===today?candles.length:0},
+  metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
+}
+
 export async function GET(request){
 try{
 if(new URL(request.url).searchParams.get('paperClose')==='1')return await closePaperCron(request);
@@ -263,8 +306,15 @@ if(cron){
 }
 const paperUser=cron?'':String(session.username).toLowerCase();let paperActive=null,paperAvailable=false,paperError=null;try{if(!cron){await initPaper(sql);await expirePaper(sql,paperUser,today);paperAvailable=true;if(q.get('paperReport')==='1')return json({ok:true,rows:await paperReport(sql,paperUser,today)});paperActive=await openPaper(sql,paperUser,symbol);}}catch{paperAvailable=false;paperError='Paper history storage temporarily unavailable';if(q.get('paperReport')==='1')return json({ok:false,error:paperError},503);}
 if(retired.has(symbol)){if(!paperAvailable)return json({ok:false,error:'Paper history storage temporarily unavailable'},503);if(!paperActive)return json({ok:true,symbol,monitorOnly:true});await accessToken();const leg={key:paperActive.contract_key};await enrich(exchange,leg);await observePaper(sql,paperUser,paperActive,leg,paperActive.expiry_text,0);return json({ok:true,symbol,monitorOnly:true});}
+const market=marketClock(now);
+if(!cron&&(!market.inHours||!market.hasSessionCandles))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||''});
+if(cron&&!market.hasSessionCandles)return json({ok:true,skipped:true});
 await accessToken();
-const [dates,candleData,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' 15:30:00',candle_interval:'5minute'}),previousCandles(exchange,symbol,today).catch(()=>[])]);
+const [dates,candleResult,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' '+market.endTime,candle_interval:'5minute'}).then(data=>({data})).catch(error=>({error})),previousCandles(exchange,symbol,today).catch(()=>[])]);
+if(candleResult.error&&!cron&&!paperActive&&/HTTP 400/.test(candleResult.error.message||''))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||'',reason:'Current-session candle request unavailable',historicalRows:historical});
+if(candleResult.error)throw candleResult.error;
+const candleData=candleResult.data;
+if(!cron&&!paperActive&&!cleanCandles(candleData?.candles).some(c=>istDate(c[0])===today&&Date.parse(c[0])+300000<=now))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||'',reason:'No completed current-session candles',historicalRows:historical});
 const expiries=[...new Set((dates?.expiries||[]).filter(e=>typeof e==='string'&&e>=today))].sort();
 const expiry=q.get('sunil')==='1'?expiries.find(e=>e>today):(q.get('expiry')||(paperActive&&expiries.includes(paperActive.expiry_text)?paperActive.expiry_text:expiries[0]));if(!expiry||!expiries.includes(expiry))return json({ok:false,error:'No upcoming expiry returned by Groww for this instrument.'},422);
 const [raw,liveIndex]=await Promise.all([provider('/v1/option-chain/exchange/'+exchange+'/underlying/'+symbol,{expiry_date:expiry}),provider('/v1/live-data/ltp',{segment:'CASH',exchange_symbols:Object.entries(instruments).filter(([k])=>!retired.has(k)).map(([k,v])=>v+'_'+k).join(',')}).catch(()=>null)]);
@@ -277,6 +327,7 @@ const indexTolerance=spot*0.001;
 const indexAligned=indexGap!==null&&indexGap<=indexTolerance;
 const dataCheck={exchange,provider:'Groww',indexLtp,chainSpot:spot,indexGap,indexTolerance,indexAligned,indexReceivedAt:indexLtp!==null?indexReceivedAt:null,exchangeTimestamp:null};
 const candles=cleanCandles(candleData?.candles).filter(c=>istDate(c[0])===today);
+if(!cron&&market.inHours&&candles.some(c=>Date.parse(c[0])+300000<=now&&now-Date.parse(c[0])-300000<420000))await saveMarketSnapshot(sql,symbol,expiry,spot,chain,candles.filter(c=>Date.parse(c[0])+300000<=now));
 const closed=cleanCandles([...historical,...candles]).filter(c=>Date.parse(c[0])+300000<=now),last=closed.at(-1),closes=closed.map(c=>c[4]),e9=ema(closes,9),e21=ema(closes,21),r=rsi(closes);
 const tech=technical(closed),historySessions=[...new Set(historical.map(c=>istDate(c[0])))].sort(),prevSession=historySessions.at(-1),prevRows=historical.filter(c=>istDate(c[0])===prevSession),previousHigh=prevRows.length?Math.max(...prevRows.map(c=>c[2])):null,previousLow=prevRows.length?Math.min(...prevRows.map(c=>c[3])):null,previousClose=prevRows.at(-1)?.[4]??null;
 const pivot=previousHigh===null?null:(previousHigh+previousLow+previousClose)/3;
