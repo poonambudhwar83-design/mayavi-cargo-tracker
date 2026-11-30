@@ -1,4 +1,6 @@
-import {precisionResearch} from '../../../lib/stocksPrecisionResearch.mjs';
+import {precisionResearch,wilderTrend} from '../../../lib/stocksPrecisionResearch.mjs';
+import {performanceResearch,historicalProxySignal,replayExpiry} from '../../../lib/stocksExpiryResearch.mjs';
+import {initZero,expireZero,activeZero,registerZero,observeZero,zeroReport} from '../../../lib/stocksZeroHeroLedger.mjs';
 import { createHash } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { readSession } from '../../../lib/mayaviAuth.js';
@@ -333,6 +335,29 @@ const sql=neon(url);if(regularCron){const [u]=await sql`SELECT u.username FROM m
 if(!u?.is_active||u.role!=='admin'||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
 const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported instrument.'},400);
 const today=day(),now=Date.now(),year=Number(today.slice(0,4));
+if(q.has('researchBacktest')||q.has('researchExpiryYear')){
+ if(cron||regularCron)return json({ok:false,error:'Forbidden'},403);
+ const d=q.get('researchBacktest'),y=Number(q.get('researchExpiryYear')||d?.slice(0,4));
+ if(!Number.isInteger(y)||y<year-2||y>year)return json({ok:false,error:'Choose a year within the two-year research window.'},400);
+ const from=new Date(Date.parse(today+'T00:00:00+05:30')-730*86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+ const dates=await provider('/v1/historical/expiries',{exchange:'NSE',underlying_symbol:'NIFTY',year:y});
+ const eligible=(dates?.expiries||[]).filter(x=>x>=from&&x<today);
+ if(q.has('researchExpiryYear'))return json({ok:true,from,to:today,dates:eligible,source:'Groww official expiry history',method:'One expiry per request; historical proxy, not the complete live strategy.'});
+ if(!eligible.includes(d))return json({ok:false,error:'Not a verified past NIFTY expiry in the two-year window.'},400);
+ const params={exchange:'NSE',start_time:d+' 09:15:00',end_time:d+' 15:30:00',candle_interval:'5minute'};
+ const index=cleanCandles((await provider('/v1/historical/candles',{...params,segment:'CASH',groww_symbol:'NSE-NIFTY'}))?.candles).filter(c=>istDate(c[0])===d);
+ const complete=index.length===75&&index.every((c,i)=>Date.parse(c[0])===Date.parse(d+'T09:15:00+05:30')+i*300000);
+ if(!complete)return json({ok:true,date:d,status:'INCOMPLETE_INDEX_DATA',indexBars:index.length,expected:75});
+ const signal=historicalProxySignal(index);
+ if(!signal)return json({ok:true,date:d,status:'NO_PROXY_SIGNAL',method:'Historical two-close opening range proxy, not Mayavi live backtest'});
+ const data=await provider('/v1/historical/contracts',{exchange:'NSE',underlying_symbol:'NIFTY',expiry_date:d});
+ const universe=(data?.contracts||[]).map(key=>{const m=typeof key==='string'&&key.match(/^NSE-NIFTY-[^-]+-(\d+(?:\.\d+)?)-(CE|PE)$/);return m?{key,strike:Number(m[1]),side:m[2]}:null;}).filter(c=>c&&c.side===signal.side&&(c.side==='CE'?c.strike>signal.spot:c.strike<signal.spot)).sort((a,b)=>Math.abs(a.strike-signal.spot)-Math.abs(b.strike-signal.spot));
+ const selected=universe.slice(0,8);
+ const contracts=await Promise.all(selected.map(async c=>{try{const p=await provider('/v1/historical/candles',{...params,segment:'FNO',groww_symbol:c.key});return {...c,rows:cleanCandles(p?.candles).filter(r=>istDate(r[0])===d)};}catch{return {...c,rows:[]};}}));
+ const missing=contracts.filter(c=>!c.rows.some(r=>Date.parse(r[0])+300000===signal.signalAt)).length;
+ const replay=missing||!selected.length?{status:'INCOMPLETE_CONTRACT_DATA',signal}:replayExpiry(signal,contracts);
+ return json({ok:true,date:d,...replay,coverage:{indexBars:index.length,contractsAvailable:universe.length,contractsScreened:selected.length,missingAtSignal:missing},method:'Two completed closes outside 15-minute opening range; nearest eight OTM strikes; next candle open with assumed 1% slippage; stop-first on ambiguous bars. Not a full Mayavi/Books replay: historical executable bid/ask, Greeks, VWAP and live OI gates not reproduced; no historical lot/fees assumed.'});
+}
 if(q.get('sunilStatus')==='1'){
  if(cron)return json({ok:false,error:'Forbidden'},403);
  const clock=marketClock(now);
@@ -364,7 +389,7 @@ if(cron){
  }
  if(minute>=910)return json({ok:true,skipped:true});
 }
-const paperUser=cron?'':regularCron?query.get('paperUser'):String(session.username).toLowerCase();let paperActive=null,paperAvailable=false,paperError=null;try{if(!cron){await initPaper(sql);await expirePaper(sql,paperUser,today);paperAvailable=true;if(q.get('paperReport')==='1')return json({ok:true,rows:await paperReport(sql,paperUser,today)});if(!regularCron&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){await sql`CREATE TABLE IF NOT EXISTS mayavi_stocks_auto_enrollment (username text PRIMARY KEY, enrolled_at timestamptz NOT NULL DEFAULT now())`;await sql`INSERT INTO mayavi_stocks_auto_enrollment(username) VALUES(${paperUser}) ON CONFLICT DO NOTHING`;}paperActive=await openPaper(sql,paperUser,symbol);}}catch(e){console.warn('regular_paper_storage_failed',symbol);paperAvailable=false;paperError='Paper history storage temporarily unavailable';if(q.get('paperReport')==='1')return json({ok:false,error:paperError},503);}
+const paperUser=cron?'':regularCron?query.get('paperUser'):String(session.username).toLowerCase();let paperActive=null,paperAvailable=false,paperError=null;try{if(!cron){await initPaper(sql);await expirePaper(sql,paperUser,today);paperAvailable=true;if(q.get('paperReport')==='1'){const rows=await paperReport(sql,paperUser,today);let zero=[],zeroAvailable=true;try{await initZero(sql);await expireZero(sql,paperUser,today);zero=await zeroReport(sql,paperUser,today);}catch{zeroAvailable=false;}return json({ok:true,rows,zeroRows:zero,zeroAvailable,research:performanceResearch(rows,zero)});}if(!regularCron&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){await sql`CREATE TABLE IF NOT EXISTS mayavi_stocks_auto_enrollment (username text PRIMARY KEY, enrolled_at timestamptz NOT NULL DEFAULT now())`;await sql`INSERT INTO mayavi_stocks_auto_enrollment(username) VALUES(${paperUser}) ON CONFLICT DO NOTHING`;}paperActive=await openPaper(sql,paperUser,symbol);}}catch(e){console.warn('regular_paper_storage_failed',symbol);paperAvailable=false;paperError='Paper history storage temporarily unavailable';if(q.get('paperReport')==='1')return json({ok:false,error:paperError},503);}
 if(retired.has(symbol)){if(!paperAvailable)return json({ok:false,error:'Paper history storage temporarily unavailable'},503);if(!paperActive)return json({ok:true,symbol,monitorOnly:true});await accessToken();const leg={key:paperActive.contract_key};await enrich(exchange,leg);await observePaper(sql,paperUser,paperActive,leg,paperActive.expiry_text,0);return json({ok:true,symbol,monitorOnly:true});}
 const market=marketClock(now);
 if(!cron&&(!market.inHours||!market.hasSessionCandles))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||''});
@@ -578,27 +603,35 @@ const watchSide=inHours&&mins<910&&candleFresh&&indexAligned&&todayClosed.length
 const directionalWatch={side:watchSide?.toUpperCase()||'NEUTRAL',counts,filterTotal:checks.length,matched:watchSide?checks.filter(x=>x[watchSide]).map(x=>x.label):[],pending:watchSide?checks.filter(x=>!x[watchSide]).map(x=>x.label):[],blocked:readiness.filter(x=>!x.ok).map(x=>x.label),pattern:watchSide?setups[watchSide]:null,asOf:last?.[0]??null};
 // Separate, deliberately high-risk expiry-day paper research; never changes the regular strategy.
 const expiryDay=expiries.includes(today)&&!equityOptions.has(symbol);
-const expiryPaper={active:expiryDay,expiry:today,selectedExpiry:expiry,signal:null,reason:expiryDay?'Waiting for a fresh, liquid ₹3–10 premium candidate.':'No index expiry today.',counts:{ce:0,pe:0},gates:[]};
-if(expiryDay&&expiry!==today)expiryPaper.reason='Select today’s expiry to scan its ₹3–10 premium contracts.';
+const zeroNifty=symbol==='NIFTY',maxCheap=zeroNifty?30:10,bookTrend=zeroNifty?wilderTrend(closed):null;
+const expiryPaper={active:expiryDay,expiry:today,selectedExpiry:expiry,signal:null,reason:expiryDay?'Waiting for a fresh, liquid ₹3–'+maxCheap+' premium candidate.':'No index expiry today.',counts:{ce:0,pe:0},gates:[],paperOnly:true};
+if(expiryDay&&expiry!==today)expiryPaper.reason='Select today’s expiry to scan its ₹3–'+maxCheap+' premium contracts.';
 if(expiryDay&&expiry===today){
-const cheap={};for(const side of ['ce','pe'])cheap[side]=chain.filter(x=>{const l=x[side];return l.key&&l.ltp>=3&&l.ltp<=10&&l.volume>0&&l.oi>0&&(side==='ce'?x.strike>spot:x.strike<spot);}).sort((a,b)=>b[side].volume-a[side].volume||Math.abs(a.strike-spot)-Math.abs(b.strike-spot));
+const cheap={};for(const side of ['ce','pe'])cheap[side]=chain.filter(x=>{const l=x[side];return l.key&&l.ltp>=3&&l.ltp<=maxCheap&&l.volume>0&&l.oi>0&&(side==='ce'?x.strike>spot:x.strike<spot)&&(!zeroNifty||atr>0&&Math.abs(x.strike-spot)<=3*atr);}).sort((a,b)=>zeroNifty?(Number(b[side].ltp>=10&&b[side].ltp<=20)-Number(a[side].ltp>=10&&a[side].ltp<=20)||Math.abs(a.strike-spot)-Math.abs(b.strike-spot)||b[side].volume-a[side].volume):b[side].volume-a[side].volume||Math.abs(a.strike-spot)-Math.abs(b.strike-spot));
 expiryPaper.counts={ce:cheap.ce.length,pe:cheap.pe.length};
 const expiryGates=[
 {label:'Index expiry today, 9:30 AM–2:30 PM IST',ok:inHours&&mins>=570&&mins<870},
 {label:'Fresh completed candle / spot cross-check',ok:candleFresh&&indexAligned},
 {label:'Directional score ≥85 with price action',ok:Boolean(best&&score>=85&&setups[best]&&todayClosed.length>=3)},
 {label:'Trend alignment and ATR available',ok:Boolean(best&&checks[0][best]&&checks[6][best]&&atr>0)},
-{label:'Liquid OTM candidate with chain LTP ₹3–10',ok:Boolean(best&&cheap[best].length)}
+{label:'Liquid OTM candidate with chain LTP ₹3–'+maxCheap,ok:Boolean(best&&cheap[best].length)}
 ];
+if(zeroNifty){const dir=best==='ce'?1:-1;expiryGates.push({label:'Two consecutive completed closes outside 15-minute opening range; no chasing',ok:Boolean(best&&openingHigh!==null&&openingLow!==null&&todayClosed.length>=5&&previous&&last&&Date.parse(last[0])-Date.parse(previous[0])===300000&&(best==='ce'?previous[4]>openingHigh&&last[4]>openingHigh&&last[4]>last[1]:previous[4]<openingLow&&last[4]<openingLow&&last[4]<last[1])&&e9!==null&&Math.abs(last[4]-e9)<=1.5*atr)},{label:'RSI direction and ATM OI changes confirmed',ok:Boolean(best&&checks[1][best]&&checks[3][best])},{label:'Fresh futures VWAP and volume ratio >= 1.2',ok:Boolean(best&&futureKnown&&futures.direction===(best==='ce'?'BULLISH':'BEARISH')&&futures.volumeRatio>=1.2)},{label:'Books research ADX >=20, directional DI lead >=5, score margin >=15, ATR ratio 0.6–2',ok:Boolean(best&&bookTrend?.adx>=20&&dir*(bookTrend.plusDI-bookTrend.minusDI)>=5&&Math.abs(scores.ce-scores.pe)>=15&&bookTrend.atrRatio>=0.6&&bookTrend.atrRatio<=2)});}
 expiryPaper.gates=expiryGates;
 if(expiryGates.every(x=>x.ok)){
 const shortlist=cheap[best].slice(0,2);let timer;try{await Promise.race([Promise.all(shortlist.map(x=>enrich(exchange,x[best]))),new Promise(resolve=>{timer=setTimeout(resolve,4000);})]);}finally{clearTimeout(timer);}
-const selected=shortlist.find(x=>{const l=x[best],age=Date.now()-l.quoteTime;return Number.isFinite(l.quoteTime)&&age>=-10000&&age<30000&&l.ask>=3&&l.ask<=10&&l.bid>0&&l.ask>=l.bid&&l.ask-l.bid<=Math.min(0.30,l.ask*0.05)+1e-8&&l.volume>0&&providerCooldownUntil<=Date.now();});
-expiryPaper.gates.push({label:'Actual ask ₹3–10, recent trade <30s and narrow two-sided spread',ok:Boolean(selected)});
+const selected=shortlist.find(x=>{const l=x[best],age=Date.now()-l.quoteTime;return Number.isFinite(l.quoteTime)&&age>=-10000&&age<30000&&l.ask>=3&&l.ask<=maxCheap&&l.bid>0&&l.ask>=l.bid&&l.ask-l.bid<=Math.min(0.30,l.ask*0.05)+1e-8&&l.volume>0&&providerCooldownUntil<=Date.now();});
+expiryPaper.gates.push({label:'Actual ask ₹3–'+maxCheap+', recent trade <30s and narrow two-sided spread',ok:Boolean(selected)});
 if(selected){const l=selected[best],en=l.ask,sl=Math.floor(en*0.7*20)/20,rr=en-sl;if(sl>0&&rr>0){expiryPaper.signal={mode:'expiry',side:best.toUpperCase(),strike:selected.strike,key:l.key,entry:en,stop:sl,target1:Math.ceil((en+rr)*20)/20,target:Math.ceil((en+2*rr)*20)/20,score,tier,pattern:setups[best],spotStop:best==='ce'?last[4]-atr:last[4]+atr,quoteTime:new Date(l.quoteTime).toISOString(),reason:'High-risk expiry paper setup; entire premium may be lost. Illustrative 1R/2R targets, not a forecast.'};expiryPaper.reason='Paper setup only; full premium at risk.';}}
 }
 if(!expiryPaper.signal)expiryPaper.reason='WAIT — '+(expiryPaper.gates.filter(x=>!x.ok).map(x=>x.label).join('; ')||'No valid executable price.')+'.';
 }
+if(zeroNifty&&paperAvailable&&!cron){try{
+ await initZero(sql);await expireZero(sql,paperUser,today);let z=await activeZero(sql,paperUser,today);
+ if(z?.status==='OPEN'&&inHours){const zl=chain.flatMap(x=>[x.ce,x.pe]).find(l=>l.key===z.contract_key)||{key:z.contract_key};if(!Number.isFinite(zl.quoteTime))await enrich(exchange,zl);await observeZero(sql,paperUser,z,zl);}
+ else if(!z&&expiryDay&&expiry===today&&expiryPaper.signal&&providerCooldownUntil<=Date.now()){await registerZero(sql,paperUser,today,expiryPaper.signal);}
+ z=await activeZero(sql,paperUser,today);expiryPaper.recording=z?{id:z.id,status:z.status,entry:Number(z.entry),stop:Number(z.stop),target1:Number(z.target1),target2:Number(z.target2),strike:Number(z.strike),side:z.side,lotSize:z.lot_size,coverageGap:z.coverage_gap,lastPrice:z.last_price}:null;
+ }catch{expiryPaper.recordingError='Zero-to-Hero paper ledger unavailable';}}
 const precision=precisionResearch({rows:closed,signal,scores,leg:leg||{},fresh:candleFresh,aligned:indexAligned});
 // Immutable experimental verdict attached to new baseline paper entries; no changes to entry or exits.
 const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision}}:signal;
