@@ -23,7 +23,7 @@ const selected=activeAirlineCandidates([
   entry('098-55555555',{lastChecked:recent})
 ],now);
 assert.deepEqual(selected.map(x=>x.awb),[
-  '06511493672','09832251715','22922222222','93244444444'
+  '06511493672','09832251715','15733333333','22922222222','93244444444'
 ].sort().sort((a,b)=>a.localeCompare(b)));
 assert.ok(selected.every(x=>!x.awb.startsWith('072')));
 assert.ok(selected.every(x=>!x.awb.startsWith('160')));
