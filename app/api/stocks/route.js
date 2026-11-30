@@ -555,7 +555,23 @@ if(best&&score>=75&&gates.every(x=>x.ok)){const direction=best.toUpperCase();sig
 const liquidAsk=quoteFresh&&gates[6].ok&&risk>0&&target-entry>=2*risk-1e-8;
 const referencePrice=liquidAsk?entry:null;
 const refStop=liquidAsk?stop:null,refRisk=liquidAsk?risk:null;
-const conditionalPlan=best&&score>=75&&signal.side==='WAIT'&&inHours&&mins<910&&candleFresh&&gates[3].ok&&providerCooldownUntil<=Date.now()?{side:best.toUpperCase(),strike:atm.strike,expiry,score,tier,referencePrice:refRisk>0?referencePrice:null,referenceSource:liquidAsk?'ASK':'LTP',stop:refRisk>0?refStop:null,target1:refRisk>0?target1:null,target2:refRisk>0?target:null,technicalPlan,spotStop,quoteTime:quoteFresh?new Date(qt).toISOString():null,pending:gates.filter(x=>!x.ok).map(x=>x.label),exitTime:'15:20 IST',status:'CONDITIONAL — NOT AN ENTRY'}:null;
+// Independent favorable-watch display only: never used as an executable signal or paper trade target.
+const expectedPlan=(()=>{
+ if(!(best&&score>=75&&inHours&&mins<910&&candleFresh&&quoteFresh&&entry>0&&leg?.bid>0&&entry>=leg.bid&&(entry-leg.bid)/entry<=0.02&&providerCooldownUntil<=Date.now()))return null;
+ const w=technicalPlan.watchLevels;
+ const tick=v=>Math.floor((v+1e-8)*20)/20;
+ if(technicalPlan.ok&&technicalPlan.target1>entry&&technicalPlan.target>technicalPlan.target1)return {entry,target1:technicalPlan.target1,target2:technicalPlan.target,stop:technicalPlan.stop,source:'PREMIUM_RESISTANCE',note:'Technical levels only; other entry gates pending.'};
+ if(w?.bufferedLevel1>entry&&w?.bufferedLevel2>w.bufferedLevel1)return {entry,target1:w.bufferedLevel1,target2:w.bufferedLevel2,stop:w.structuralStop,source:'PREMIUM_RESISTANCE',note:'Observed resistance levels; reward/risk or entry gates may fail.'};
+ const premiumAtr=w?.atr;
+ const delta=Math.abs(leg?.delta??0);
+ const proxy=indexAligned&&atr>0&&delta>0&&delta<=1?atr*delta:null;
+ const step=premiumAtr>0?premiumAtr:proxy;
+ if(!(Number.isFinite(step)&&step>=0.10))return null;
+ const target1=tick(entry+step),target2=tick(entry+2*step),stop=tick(entry-step);
+ if(!(target1>entry&&target2>target1))return null;
+ return {entry,target1,target2,stop:stop>0&&stop<entry?stop:null,source:premiumAtr>0?'PREMIUM_ATR':'SPOT_ATR_DELTA',note:premiumAtr>0?'Hypothetical +1/+2 premium ATR scenarios; not validated resistance targets.':'Hypothetical delta-scaled index ATR scenarios; not option-candle targets.'};
+})();
+const conditionalPlan=best&&score>=75&&signal.side==='WAIT'&&inHours&&mins<910&&candleFresh&&gates[3].ok&&providerCooldownUntil<=Date.now()?{side:best.toUpperCase(),strike:atm.strike,expiry,score,tier,referencePrice:refRisk>0?referencePrice:null,referenceSource:liquidAsk?'ASK':'LTP',stop:refRisk>0?refStop:null,target1:refRisk>0?target1:null,target2:refRisk>0?target:null,technicalPlan,expectedPlan,spotStop,quoteTime:quoteFresh?new Date(qt).toISOString():null,pending:gates.filter(x=>!x.ok).map(x=>x.label),exitTime:'15:20 IST',status:'CONDITIONAL — NOT AN ENTRY'}:null;
 const counts={ce:checks.filter(x=>x.ce).length,pe:checks.filter(x=>x.pe).length};
 const watchSide=inHours&&mins<910&&candleFresh&&indexAligned&&todayClosed.length>=3?['ce','pe'].find(k=>counts[k]>=4&&counts[k]>counts[k==='ce'?'pe':'ce']&&checks[0][k]&&(checks[5][k]||checks[6][k])):null;
 const directionalWatch={side:watchSide?.toUpperCase()||'NEUTRAL',counts,filterTotal:checks.length,matched:watchSide?checks.filter(x=>x[watchSide]).map(x=>x.label):[],pending:watchSide?checks.filter(x=>!x[watchSide]).map(x=>x.label):[],blocked:readiness.filter(x=>!x.ok).map(x=>x.label),pattern:watchSide?setups[watchSide]:null,asOf:last?.[0]??null};
