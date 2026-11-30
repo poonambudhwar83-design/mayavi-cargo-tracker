@@ -4,6 +4,8 @@ import {exportAutoTrackingAllowed} from '../../../../lib/autoRefreshScope.js';
 import {safeAirlineMovementPatch} from '../../../../lib/activeAirlineCron.js';
 import {mergePartMail,mergePartCustoms} from '../../../../lib/partMail.js';
 import {readableGulfFailure} from '../../../../lib/gulfAirDiagnostics.js';
+import {trackFlightScheduleFast} from '../../../../lib/flightStatusSnapshot.js';
+import {localAirportTimeToIst} from '../../../../lib/exportIst.js';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -20,6 +22,69 @@ function authorized(request){
   const actual=Buffer.from(request.headers.get('authorization')||'');
   return expected.length===actual.length&&timingSafeEqual(expected,actual);
 }
+
+const dateOk=v=>/^20\d{2}-\d{2}-\d{2}$/.test(String(v||''))&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const timeOk=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v||''));
+const airport=v=>/^[A-Z]{3}$/.test(String(v||''))?v:'';
+const nextDay=d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+const istMs=(d,t)=>Date.parse(d+'T'+t+':00+05:30');
+function gulfEtaInput(data={},now=new Date()){
+  if(data.arrivalIsActual===true||/^(ARRIVED|DELIVERED|CANCELLED|CANCELED|OFFLOADED|RESCHEDULED)$/.test(String(data.status||'').toUpperCase())||data.isPartLoad===true||data.partLoad===true||(Array.isArray(data.partShipments)&&data.partShipments.length>0))return null;
+  const flightNo=String(data.flightNo||'').toUpperCase().replace(/[\s-]/g,''),date=String(data.flightDate||''),destination=airport(data.destination);
+  // A multi-leg AWB must explicitly identify its final departure airport.
+  // Do not use the initial DOH/DEL origin for the final Bahrain flight.
+  const origin=airport(data.finalDepartureOrigin)||(data.origin==='BAH'&&(!data.via||data.via==='BAH')?'BAH':'');
+  if(!/^GF\d{1,4}$/.test(flightNo)||!dateOk(date)||!origin||!destination||origin===destination)return null;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  const offset=(Date.parse(date)-Date.parse(today))/86400000;
+  if(offset< -1||offset>2)return null;
+  return {flightNo,date,origin,destination};
+}
+function arrivalPatch(input,flight,now=new Date()){
+  if(!input||!flight?.ok||flight.departureDate!==input.date||flight.departureOrigin!==input.origin||flight.departureDestination!==input.destination)return null;
+  if(flight.flightNo&&String(flight.flightNo).replace(/[\s-]/g,'').toUpperCase().replace(/^GF0+/,'GF')!==input.flightNo.replace(/^GF0+/,'GF'))return null;
+  if(/CANCEL|DIVERT/i.test(String(flight.status||'')))return null;
+  const time=flight.arrivalTime||flight.scheduledArrivalTime,day=flight.arrivalDate||flight.scheduledArrivalDate;
+  if(!dateOk(day)||!timeOk(time)||!timeOk(flight.departureTime)||![input.date,nextDay(input.date)].includes(day))return null;
+  const az=String(flight.arrivalTimeZone||flight.scheduledArrivalTimeZone||'LOCAL').toUpperCase(),dz=String(flight.departureTimeZone||'LOCAL').toUpperCase();
+  const convert=(d,t,a,z)=>{
+    if(!['IST','LOCAL','UTC','GMT','Z'].includes(z))return null;
+    if(z==='LOCAL')return localAirportTimeToIst(d,t,a);
+    if(z==='IST')return {date:d,time:t};
+    const n=new Date(Date.parse(d+'T'+t+':00Z')+19800000).toISOString();return {date:n.slice(0,10),time:n.slice(11,16)};
+  };
+  const dep=convert(input.date,flight.departureTime,input.origin,dz);
+  let arr=convert(day,time,input.destination,az);
+  if(!dep||!arr)return null;
+  // Some dated flight sources use the departure date for an overnight arrival.
+  let elapsed=istMs(arr.date,arr.time)-istMs(dep.date,dep.time);
+  if(elapsed<=0&&day===input.date){arr=convert(nextDay(day),time,input.destination,az);if(!arr)return null;elapsed=istMs(arr.date,arr.time)-istMs(dep.date,dep.time);}
+  if(elapsed<20*60000||elapsed>20*3600000)return null;
+  const source=String(flight.arrivalTimeSource||flight.source||'Dated flight schedule').slice(0,180);
+  return {arrivalDate:arr.date,arrivalTime:arr.time,arrivalTimeZone:'IST',arrivalIsActual:false,arrivalEstimate:true,arrivalVerifiedAbsent:false,
+    scheduledArrivalDate:arr.date,scheduledArrivalTime:arr.time,scheduledArrivalTimeZone:'IST',
+    arrivalTimeSource:input.flightNo+' '+source+'; aircraft timing only, cargo arrival/loading unconfirmed',
+    arrivalSource:'Dated aircraft ETA; not cargo RCF',backendGulfEtaVerifiedAt:now.toISOString(),backendGulfEtaFlight:input.flightNo+'|'+input.date+'|'+input.origin+'|'+input.destination,
+    backendGulfEtaError:''};
+}
+async function refreshGulfEta(sql){
+  // Independent from AWB lookups, so provider 429 / NO_DATA cannot block mail ETA.
+  const rows=await sql`SELECT awb,version,data FROM mayavi_shipments WHERE awb LIKE '072%' AND LENGTH(awb)=11 ORDER BY COALESCE(data->>'backendGulfEtaAttemptAt','') ASC,awb ASC`;
+  const now=new Date();
+  const row=rows.find(r=>gulfEtaInput(r.data,now)&&(!r.data.backendGulfEtaAttemptAt||now.getTime()-Date.parse(r.data.backendGulfEtaAttemptAt)>=20*60000));
+  if(!row)return {attempted:0,updated:0};
+  const input=gulfEtaInput(row.data,now);
+  let patch=null,error='';
+  try{
+    const flight=await trackFlightScheduleFast(input);
+    patch=arrivalPatch(input,flight,now);
+    if(!patch)error='No verified dated final-leg aircraft schedule';
+  }catch(e){error='Flight schedule lookup unavailable';}
+  const changes={backendGulfEtaAttemptAt:now.toISOString(),backendGulfEtaError:error,...(patch||{})};
+  const saved=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(changes)}::jsonb,version=version+1,updated_at=now() WHERE awb=${row.awb} AND version=${row.version} AND COALESCE(data->>'arrivalIsActual','false')<>'true' RETURNING awb`;
+  return {attempted:1,updated:patch&&saved.length?1:0,awb:row.awb,flight:input.flightNo,eta:patch?patch.arrivalDate+' '+patch.arrivalTime+' IST':null,error:saved.length?error:'Concurrent shipment update; retry next run'};
+}
+
 async function trackOne(sql,origin,key,row){
   const awb=digits(row.awb);
   const mawb=awb.slice(0,3)+'-'+awb.slice(3);
@@ -87,6 +152,9 @@ export async function GET(request){
   if(!url||!key)return Response.json({ok:false,error:'Missing tracker backend'},{status:503});
   try{
     const sql=neon(url);
+    let eta;
+    try{eta=await refreshGulfEta(sql);}catch(e){eta={attempted:0,updated:0,error:'Gulf flight ETA refresh failed'};}
+    console.log('mayavi_gulf_eta_cron',JSON.stringify(eta));
     // Rotate oldest or never-checked 072 AWBs first; include previous months.
     // One request per run avoids simultaneous Chromium extraction (ETXTBSY)
     // and provider throttling. Rotate oldest attempts; missing data wins ties.
@@ -105,7 +173,7 @@ export async function GET(request){
     for(const row of candidates){try{output.push({status:'fulfilled',value:await trackOne(sql,origin,key,row)});}catch(reason){output.push({status:'rejected',reason});}}
     const results=output.map((item,i)=>item.status==='fulfilled'?item.value:
       {mawb:candidates[i]?.awb,verified:false,error:String(item.reason?.message||item.reason).slice(0,250)});
-    const summary={ok:true,checkedAt:new Date().toISOString(),selected:candidates.length,
+    const summary={ok:true,checkedAt:new Date().toISOString(),eta,selected:candidates.length,
       verified:results.filter(x=>x.verified).length,failed:results.filter(x=>!x.verified).length,
       results};
     console.log('mayavi_gulf_air_cron',JSON.stringify(summary));
