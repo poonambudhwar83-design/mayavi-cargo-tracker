@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
+import { exportAutoTrackingAllowed } from '../../../../lib/autoRefreshScope.js';
 import { mergePartMail, mergePartCustoms } from '../../../../lib/partMail.js';
 import { activeAirlineCandidates, BATCH_SIZE, safeAirlineMovementPatch } from '../../../../lib/activeAirlineCron.js';
 
@@ -104,7 +105,7 @@ export async function GET(request){
     const missingExport=all.filter(row=>{
       const d=row.data||{},awb=digits(row.awb);
       return supportedExportPrefixes.has(awb.slice(0,3))&&String(d.shipmentType||'').toUpperCase()==='EXPORT'
-        &&!d.departureTime&&now.getTime()-checkedMs(row)>=60*60*1000;
+        &&exportAutoTrackingAllowed(d,now)&&!d.departureTime&&now.getTime()-checkedMs(row)>=60*60*1000;
     }).sort((a,b)=>checkedMs(a)-checkedMs(b)).slice(0,1);
     const seen=new Set();
     const selected=[...ekDue,...missingExport,...regular].filter(row=>{
