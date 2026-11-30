@@ -14,29 +14,35 @@ export async function GET(request){
  if(!authorized(request))return Response.json({ok:false,error:'Unauthorized'},{status:401});
  if(!dbUrl())return Response.json({ok:false,error:'Missing database'},{status:503});
  const sql=neon(dbUrl());
- const rows=await sql`SELECT awb,data FROM mayavi_shipments WHERE data->>'shipmentType'='EXPORT'
- AND (data->>'handoverDone' IS DISTINCT FROM 'true' OR data->>'masterCopyReceived' IS DISTINCT FROM 'true')
+ const rows=await sql`SELECT awb,data FROM mayavi_shipments WHERE upper(data->>'shipmentType')='EXPORT'
  AND COALESCE(data->>'departureTime','')='' AND COALESCE(NULLIF(data->>'departureFlightNo',''),data->>'flightNo','')<>''
  AND COALESCE(NULLIF(data->>'departureDate',''),NULLIF(data->>'flightDate',''),data->>'scheduledDepartureDate','')<>''
- ORDER BY updated_at DESC LIMIT 100`;
+ AND COALESCE(data->>'status','') NOT ILIKE '%OFFLOAD%'
+ ORDER BY COALESCE(data->>'exportDepartureAttemptAt','') ASC, updated_at DESC LIMIT 250`;
  const pending=rows.map(r=>({...r,input:exportDepartureInput(r.data)})).filter(r=>r.input&&(!matchedExportDeparturePlan(r.data)||Date.now()-Date.parse(r.data.exportDeparturePlan.verifiedAt||0)>60*60000));
  const groups=new Map();
  for(const row of pending){if(!groups.has(row.input.key))groups.set(row.input.key,[]);groups.get(row.input.key).push(row)}
- const results=[];
- for(const group of [...groups.values()].slice(0,6)){
-  const plan=await lookupExportDeparture(group[0].input);
-  if(!plan){results.push({flight:group[0].input.flightNo,date:group[0].input.date,verified:false});continue}
+ const batches=[...groups.values()].slice(0,6);
+ const results=(await Promise.all(batches.map(async group=>{
+  const plan=await lookupExportDeparture(group[0].input).catch(()=>null);
+  const out=[];
   for(const row of group){
-   // Re-check the live record to avoid attaching an old flight's time to a rebooking.
    const current=await sql`SELECT data FROM mayavi_shipments WHERE awb=${row.awb}`;
    const saved=current[0]?.data||{};
-   if(saved.departureTime||exportDepartureInput(saved)?.key!==plan.key)continue;
-   const patch={exportDeparturePlan:plan,expectedDepartureDate:plan.date,expectedDepartureTime:plan.time,expectedDepartureTimeZone:'IST',handoverTime:plannedHandover(plan)};
+   if(saved.departureTime||exportDepartureInput(saved)?.key!==row.input.key||/OFFLOAD/i.test(saved.status||''))continue;
+   const patch={exportDepartureAttemptAt:new Date().toISOString()};
+   if(plan){
+    const previous=matchedExportDeparturePlan(saved);
+    const previousHandover=previous?plannedHandover(previous):'';
+    Object.assign(patch,{exportDeparturePlan:plan,expectedDepartureDate:plan.date,expectedDepartureTime:plan.time,expectedDepartureTimeZone:'IST'});
+    if(!saved.handoverTime||(previousHandover&&saved.handoverTime===previousHandover))patch.handoverTime=plannedHandover(plan);
+   }
    const changed=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(patch)}::jsonb,version=version+1,updated_at=now()
     WHERE awb=${row.awb} AND data=${JSON.stringify(saved)}::jsonb RETURNING awb`;
-   results.push({mawb:row.awb,flight:plan.flightNo,verified:Boolean(changed.length),departure:plan.date+' '+plan.time,handover:patch.handoverTime});
+   out.push({mawb:row.awb,flight:row.input.flightNo,date:row.input.date,verified:Boolean(plan&&changed.length),departure:plan?plan.date+' '+plan.time:'',handover:patch.handoverTime||''});
   }
- }
+  return out;
+ }))).flat();
  console.log('mayavi_export_departure_plan',JSON.stringify(results));
  return Response.json({ok:true,eligible:pending.length,verified:results.filter(r=>r.verified).length,results});
 }
