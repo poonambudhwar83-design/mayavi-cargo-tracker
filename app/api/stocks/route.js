@@ -8,9 +8,9 @@ import {initSunilPaper,expireSunil,activeSunil,registerSunil,observeSunil,sunilR
 import {stallExit} from '../../../lib/sunilPaperStrategy.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-const instruments={NIFTY:'NSE',BANKNIFTY:'NSE',SENSEX:'BSE',BEL:'NSE',HCLTECH:'NSE',RELIANCE:'NSE',HDFCBANK:'NSE'};
+const instruments={NIFTY:'NSE',BANKNIFTY:'NSE',SENSEX:'BSE',ITC:'NSE',BEL:'NSE',HCLTECH:'NSE',RELIANCE:'NSE',HDFCBANK:'NSE'};
 const retired=new Set(['RELIANCE','HDFCBANK','BEL','HCLTECH']);
-const equityOptions=new Set(['BEL','HCLTECH','RELIANCE','HDFCBANK']);
+const equityOptions=new Set(['ITC','BEL','HCLTECH','RELIANCE','HDFCBANK']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null;
 const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -240,7 +240,7 @@ const url=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_D
 if(!url)return json({ok:false,error:'Authentication unavailable.'},503);
 const sql=neon(url);if(!cron){const [u]=await sql`SELECT role,session_version,is_active FROM mayavi_users WHERE lower(username)=${session.username} LIMIT 1`;
 if(!u?.is_active||u.role!=='admin'||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
-const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported index.'},400);
+const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported instrument.'},400);
 const today=day(),now=Date.now(),year=Number(today.slice(0,4));
 if(q.get('sunilReport')==='1'){if(cron)return json({ok:false,error:'Forbidden'},403);await initSunilPaper(sql);return json({ok:true,rows:await sunilReport(sql,today)});}
 if(cron){
@@ -266,7 +266,7 @@ if(retired.has(symbol)){if(!paperAvailable)return json({ok:false,error:'Paper hi
 await accessToken();
 const [dates,candleData,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' 15:30:00',candle_interval:'5minute'}),previousCandles(exchange,symbol,today).catch(()=>[])]);
 const expiries=[...new Set((dates?.expiries||[]).filter(e=>typeof e==='string'&&e>=today))].sort();
-const expiry=q.get('sunil')==='1'?expiries.find(e=>e>today):(q.get('expiry')||(paperActive&&expiries.includes(paperActive.expiry_text)?paperActive.expiry_text:expiries[0]));if(!expiry||!expiries.includes(expiry))return json({ok:false,error:'No upcoming expiry returned by Groww for this index.'},422);
+const expiry=q.get('sunil')==='1'?expiries.find(e=>e>today):(q.get('expiry')||(paperActive&&expiries.includes(paperActive.expiry_text)?paperActive.expiry_text:expiries[0]));if(!expiry||!expiries.includes(expiry))return json({ok:false,error:'No upcoming expiry returned by Groww for this instrument.'},422);
 const [raw,liveIndex]=await Promise.all([provider('/v1/option-chain/exchange/'+exchange+'/underlying/'+symbol,{expiry_date:expiry}),provider('/v1/live-data/ltp',{segment:'CASH',exchange_symbols:Object.entries(instruments).filter(([k])=>!retired.has(k)).map(([k,v])=>v+'_'+k).join(',')}).catch(()=>null)]);
 const indexReceivedAt=new Date().toISOString();
 const indexLtp=num(liveIndex?.[exchange+'_'+symbol]);
