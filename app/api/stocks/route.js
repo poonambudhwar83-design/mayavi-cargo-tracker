@@ -1,4 +1,4 @@
-import {precisionResearchV2,wilderTrend} from '../../../lib/stocksPrecisionResearch.mjs';
+import {precisionResearchV3,wilderTrend} from '../../../lib/stocksPrecisionResearch.mjs';
 import {performanceResearch,historicalProxySignal,replayExpiry} from '../../../lib/stocksExpiryResearch.mjs';
 import {initZero,expireZero,activeZero,registerZero,observeZero,zeroReport} from '../../../lib/stocksZeroHeroLedger.mjs';
 import { createHash } from 'node:crypto';
@@ -654,7 +654,7 @@ if(zeroNifty&&paperAvailable&&!cron){try{
  else if(!z&&expiryDay&&expiry===today&&expiryPaper.signal&&providerCooldownUntil<=Date.now()){await registerZero(sql,paperUser,today,expiryPaper.signal);}
  z=await activeZero(sql,paperUser,today);expiryPaper.recording=z?{id:z.id,status:z.status,entry:Number(z.entry),stop:Number(z.stop),target1:Number(z.target1),target2:Number(z.target2),strike:Number(z.strike),side:z.side,lotSize:z.lot_size,coverageGap:z.coverage_gap,lastPrice:z.last_price}:null;
  }catch{expiryPaper.recordingError='Zero-to-Hero paper ledger unavailable';}}
-const precision=precisionResearchV2({rows:closed,sessionRows:todayClosed,futures,signal,scores,leg:leg||{},fresh:candleFresh,aligned:indexAligned});
+const precision=precisionResearchV3({rows:closed,sessionRows:todayClosed,futures,signal,scores,leg:leg||{},fresh:candleFresh,aligned:indexAligned});
 // Immutable experimental verdict attached to new baseline paper entries; no changes to entry or exits.
 const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision}}:signal;
 let paperRecording={status:paperAvailable?'WAIT':'UNAVAILABLE',position:null,reason:paperError};
