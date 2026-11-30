@@ -39,3 +39,13 @@ test('Books V3 detects directional efficiency and fails closed on candle gaps',(
  assert.equal(impulseThirty(a),null);
  assert.equal(precisionResearchV3({rows:trend,sessionRows:a}).decision,'WAIT');
 });
+
+import {mayaviEntryQuality} from '../lib/stocksMayaviQuality.mjs';
+test('Mayavi V4 quality rejects invalidated breakouts and stale premium plans',()=>{
+ const now=Date.parse('2026-12-01T10:00:00+05:30'),rows=[[new Date(now-600000).toISOString(),100,102,99,101],[new Date(now-300000).toISOString(),101,105,100,104]];
+ const a={side:'ce',setup:'Three-candle breakout',sessionRows:rows,triggerHigh:102,atr:4,spot:104,indexLtp:104,ema9:102,scoreMargin:25,entry:80,bid:79.5,stop:70,target1:90,target2:100,quoteTime:now-10000,now};
+ const b={...a,side:'pe',setup:'Three-candle breakdown',sessionRows:[[rows[0][0],105,106,102,103],[rows[1][0],103,104,99,100]],triggerLow:102,spot:100,indexLtp:100,ema9:102};
+ assert.equal(mayaviEntryQuality(a).ok,true);
+ assert.equal(mayaviEntryQuality(b).ok,true);
+ for(const x of [{spot:101},{quoteTime:now-61000},{bid:69},{indexLtp:115},{scoreMargin:5}])assert.equal(mayaviEntryQuality({...a,...x}).ok,false);
+});
