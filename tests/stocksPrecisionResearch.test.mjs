@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {wilderTrend,precisionResearch,precisionResearchV2} from '../lib/stocksPrecisionResearch.mjs';
+import {wilderTrend,precisionResearch,precisionResearchV2,impulseThirty,directionalEfficiency,precisionResearchV3} from '../lib/stocksPrecisionResearch.mjs';
 const trend=Array.from({length:60},(_,i)=>[new Date(i*300000).toISOString(),100+i,102+i,99+i,101+i]);
 test('Wilder DMI/ADX recognizes sustained trend',()=>{const m=wilderTrend(trend);assert.equal(m.adx,100);assert.ok(m.plusDI>m.minusDI);assert.ok(m.atrRatio>=0.6&&m.atrRatio<=2);assert.equal(wilderTrend(trend.slice(0,10)),null)});
 test('paper-only candidate fails closed on missing or conflicting evidence',()=>{
@@ -26,4 +26,16 @@ test('V2 requires price acceptance, fresh futures volume and contiguous candles'
  assert.equal(precisionResearchV2({...base,sessionRows:session.slice(1)}).decision,'WAIT');
  const failed=session.map(c=>[...c]);failed.at(-1).splice(1,4,162,168,154,155);
  assert.equal(precisionResearchV2({...base,sessionRows:failed}).decision,'WAIT');
+});
+
+test('Books V3 detects directional efficiency and fails closed on candle gaps',()=>{
+ const start=Date.parse('2026-11-30T09:15:00+05:30');
+ const a=Array.from({length:7},(_,i)=>[new Date(start+i*300000).toISOString(),100+i,102+i,99+i,101+i]);
+ assert.equal(directionalEfficiency(a).signed,1);
+ assert.equal(directionalEfficiency(a.map((c,i)=>[...c.slice(0,4),i%2?110:100])).ratio,0);
+ assert.equal(directionalEfficiency(a.filter((_,i)=>i!==3)),null);
+ const many=[];for(let d=0;d<5;d++)for(let i=0;i<72;i++){const n=d*72+i,t=start+d*86400000+i*300000,p=100+n+n*n/1000;many.push([new Date(t).toISOString(),p,p+1,p-1,p]);}
+ assert.equal(impulseThirty(many).color,'GREEN');
+ assert.equal(impulseThirty(a),null);
+ assert.equal(precisionResearchV3({rows:trend,sessionRows:a}).decision,'WAIT');
 });
