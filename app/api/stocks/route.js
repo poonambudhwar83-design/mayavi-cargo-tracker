@@ -297,10 +297,20 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
   const failure=[old,dayRows,dates].find(x=>x.status==='rejected'&&/Market provider/i.test(x.reason?.message||''));
   return json({ok:false,error:failure?.reason?.message||'Market provider historical data and option chain unavailable.'},503);
  }
- const spot=last?.[4]??chainSpot,atm=chain.length&&chainSpot>0?chain.reduce((a,b)=>Math.abs(a.strike-chainSpot)<=Math.abs(b.strike-chainSpot)?a:b):null;
+ const atm=chain.length&&chainSpot>0?chain.reduce((a,b)=>Math.abs(a.strike-chainSpot)<=Math.abs(b.strike-chainSpot)?a:b):null;
+ let quoteFeed={status:'HISTORICAL',receivedAt:chainReceivedAt,verifiedLegs:0,indexLtp:null};
+ if(clock.inHours&&atm&&chainSource.startsWith('Groww option chain received')){
+  const [indexResult]=await Promise.all([provider('/v1/live-data/ltp',{segment:'CASH',exchange_symbols:exchange+'_'+symbol}).catch(()=>null),enrich(exchange,atm.ce),enrich(exchange,atm.pe)]);
+  const indexLtp=num(indexResult?.[exchange+'_'+symbol]),aligned=indexLtp>0&&Math.abs(indexLtp-chainSpot)<=chainSpot*0.001,at=Date.now();
+  const verifiedLegs=[atm.ce,atm.pe].filter(l=>Number.isFinite(l.quoteTime)&&at-l.quoteTime>=-10000&&at-l.quoteTime<120000&&istDate(l.quoteTime)===today&&l.quoteLtp>0).length;
+  quoteFeed={status:aligned&&verifiedLegs===2?'LIVE_QUOTES_VERIFIED':'CHAIN_RECEIVED_UNVERIFIED',receivedAt:chainReceivedAt,verifiedLegs,indexLtp,aligned};
+  chainSource=quoteFeed.status==='LIVE_QUOTES_VERIFIED'?'Groww chain received; both ATM last-trade timestamps fresh and index cross-check passed. Candle entry still WAIT.':'Groww chain received; live quote timestamps or index cross-check not fully verified.';
+  console.info('groww_chain_status',symbol,requested,chain.length,quoteFeed.status,verifiedLegs,indexLtp);
+ }
+ const spot=quoteFeed.status==='LIVE_QUOTES_VERIFIED'?quoteFeed.indexLtp:last?.[4]??chainSpot;
  const sum=side=>chain.length&&chain.every(x=>x[side]?.oi!=null)?chain.reduce((a,x)=>a+Number(x[side].oi),0):null;
  const coi=sum('ce'),poi=sum('pe'),a=all.map(c=>c[4]),high=candles.length?Math.max(...candles.map(c=>c[2])):null,low=candles.length?Math.min(...candles.map(c=>c[3])):null,pivot=last&&high!==null?(high+low+last[4])/3:null;
- return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,marketMode:'HISTORICAL',sessionDate,expectedWatch:expectedOptionWatch({symbol,expiry:requested,today,chain,atm,historical:true}),outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
+ return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,quoteFeed,marketMode:'HISTORICAL',sessionDate,expectedWatch:expectedOptionWatch({symbol,expiry:requested,today,chain,atm,historical:true}),outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
   signal:{side:'WAIT',reason:reason+' — research only; no new paper entry.'},candles,
   history:{sessions:new Set(all.map(c=>istDate(c[0]))).size,candles:all.length,from:all[0]?istDate(all[0][0]):null,to:sessionDate,completedToday:sessionDate===today?candles.length:0},
   metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
@@ -392,6 +402,9 @@ const atm=chain.reduce((a,b)=>Math.abs(a.strike-strikeReference)<=Math.abs(b.str
 const watchKey=q.get('watch');const watch=watchKey?chain.flatMap(x=>[x.ce,x.pe]).find(x=>x.key===watchKey):null;
 const paperLeg=paperActive&&paperActive.expiry_text===expiry?chain.flatMap(x=>[x.ce,x.pe]).find(x=>x.key===paperActive.contract_key):null;
 await Promise.all([...new Set([atm.ce,atm.pe,...(watch?[watch]:[]),...(paperLeg?[paperLeg]:[])])].map(x=>enrich(exchange,x)));
+const quoteVerifiedLegs=[atm.ce,atm.pe].filter(l=>Number.isFinite(l.quoteTime)&&Date.now()-l.quoteTime>=-10000&&Date.now()-l.quoteTime<120000&&istDate(l.quoteTime)===today&&l.quoteLtp>0).length;
+const quoteFeed={status:indexAligned&&quoteVerifiedLegs===2?'LIVE_QUOTES_VERIFIED':'CHAIN_RECEIVED_UNVERIFIED',receivedAt:indexReceivedAt,verifiedLegs:quoteVerifiedLegs,indexLtp,aligned:indexAligned};
+console.info('groww_chain_status',symbol,expiry,chain.length,quoteFeed.status,quoteVerifiedLegs,indexLtp);
 cchg=atm.ce.oiChange;pchg=atm.pe.oiChange;
 const t=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const part=k=>t.find(x=>x.type===k)?.value;const mins=Number(part('hour'))*60+Number(part('minute'));const inHours=!['Sat','Sun'].includes(part('weekday'))&&mins>=555&&mins<930;
 const candleFresh=Boolean(last&&now-Date.parse(last[0])-300000>=0&&now-Date.parse(last[0])-300000<420000&&new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(last[0]))===today);
@@ -572,7 +585,7 @@ if(paperAvailable){try{if(paperActive){await observePaper(sql,paperUser,paperAct
 const atmQuote={strike:atm.strike,ce:atm.ce,pe:atm.pe};
 const outlook=marketOutlook({rows:closed,sessionRows:todayClosed,previousClose,openingHigh,openingLow,live:inHours&&candleFresh,aligned:indexAligned,sessionDate:today});
 const expectedWatch=expectedOptionWatch({symbol,expiry,today,chain,atm,openingSpot:sunilOpening?.[1],historical:!inHours||!candleFresh});
-if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
-return json({ok:true,symbol,spot,dataCheck,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
+if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
+return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,expiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
 }catch(e){return json({ok:false,error:/^Market provider/.test(e?.message||'')?e.message:'Market data or authentication temporarily unavailable.'},503);}
 }
