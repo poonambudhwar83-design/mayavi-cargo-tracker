@@ -97,16 +97,17 @@ function premiumLevels(rows,entry,bid,underlyingStop,context){
   const z=zones.at(-1);if(z&&l.price-z.price<=Math.max(0.25*a,0.10)){if(!z.labels.includes(l.label))z.labels.push(l.label);continue;}zones.push({price:l.price,labels:[l.label]});
  }
  const z1=zones[0],z2=zones[1],target1=z1?floorTick(z1.price-buffer):null,target2=z2?floorTick(z2.price-buffer):null;
- if(!(target1>entry&&target1-entry>=risk-1e-8&&target2>target1&&target2-entry>=2*risk-1e-8))return fail('Nearest two premium resistance zones do not offer buffered 1R / 2R. No artificial extension.');
+ const watchLevels={referenceAsk:entry,observedResistance1:z1?.price??null,observedResistance2:z2?.price??null,bufferedLevel1:target1>entry?target1:null,bufferedLevel2:target2>entry?target2:null,structuralStop:stop,rr1:target1>entry?(target1-entry)/risk:null,rr2:target2>entry?(target2-entry)/risk:null};
+ if(!(target1>entry&&target1-entry>=risk-1e-8&&target2>target1&&target2-entry>=2*risk-1e-8))return {...fail('Nearest two premium resistance zones do not offer buffered 1R / 2R. No artificial extension.'),watchLevels};
  const {minutesLeft,spot,spotAtr,spotBarrier,delta,iv,theta,gamma}=context||{};
  const absDelta=Math.abs(delta??0),bars=Math.floor(minutesLeft/5);
- if(!(bars>=2&&absDelta>0&&absDelta<=1&&spotAtr>0&&spot>0))return fail('Insufficient time or underlying volatility / delta data.');
+ if(!(bars>=2&&absDelta>0&&absDelta<=1&&spotAtr>0&&spot>0))return {...fail('Insufficient time or underlying volatility / delta data.'),watchLevels};
  // Heuristic movement budgets, not probabilities or price predictions; no theta-unit assumption.
  const premiumBudget=Math.min(6,1.5*Math.sqrt(bars))*a,spotBudget=Math.min(6,1.5*Math.sqrt(bars))*spotAtr;
  const requiredSpotMove1=(target1-entry)/absDelta,requiredSpotMove2=(target2-entry)/absDelta;
- if(target2-entry>premiumBudget||requiredSpotMove2>spotBudget)return fail('T2 exceeds conservative remaining-session ATR movement budget.');
+ if(target2-entry>premiumBudget||requiredSpotMove2>spotBudget)return {...fail('T2 exceeds conservative remaining-session ATR movement budget.'),watchLevels};
  const barrierDistance=Number.isFinite(spotBarrier)?Math.abs(spotBarrier-spot):null;
- if(barrierDistance!==null&&requiredSpotMove1>barrierDistance+0.5*spotAtr)return fail('Nearest underlying resistance / support limits room for T1 at current delta.');
+ if(barrierDistance!==null&&requiredSpotMove1>barrierDistance+0.5*spotAtr)return {...fail('Nearest underlying resistance / support limits room for T1 at current delta.'),watchLevels};
  return {ok:true,version:'TECH_V3',entry,stop,target1,target:target2,risk,atr:a,rsi:r,ema9:e,swingLow:swing,spotStop:underlyingStop,rr:(target2-entry)/risk,zone1:z1,zone2:z2,buffer,minutesLeft,premiumBudget,spotBudget,requiredSpotMove1,requiredSpotMove2,spotBarrier:spotBarrier??null,barrierDistance,delta,iv,theta,gamma,reason:'Buffered nearest two current/prior-session premium resistance zones; swing/ATR stop; 1R/2R minimum; remaining-time ATR and underlying delta room checks.'};
 }
 async function optionTechnicalPlan(exchange,symbol,expiry,strike,side,leg,today,underlyingStop,context){
