@@ -1,0 +1,44 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+const button={padding:'9px 12px',border:'1px solid #94a3b8',borderRadius:8,background:'#fff',color:'#172554',fontWeight:700,cursor:'pointer'};
+const fmt=n=>n==null?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
+const pct=n=>n==null?'—':fmt(n)+'%';
+const tone=n=>n>0?'#15803d':n<0?'#b91c1c':'#475569';
+const labels=[['total','Total recorded'],['verifiedClosed','Verified closed'],['excluded','Excluded / open / gap'],['target1Hits','Target 1 achieved'],['target1Pct','Target 1 success %'],['target2Hits','Target 2 achieved'],['target2Pct','Target 2 success %'],['netSample','Trades with known lot size'],['gross','Gross P&L ₹'],['estimatedCharges','Estimated costs ₹'],['estimatedNet','Estimated net P&L ₹'],['netWinPct','Net win %']];
+const percentKeys=new Set(['target1Pct','target2Pct','netWinPct']);
+const headers=['Mayavi Original','Books-confirmed subset','Zero-to-Hero'];
+const table={borderCollapse:'collapse',width:'100%',fontSize:13,textAlign:'left',whiteSpace:'nowrap'};
+const cell={padding:8,borderBottom:'1px solid #cbd5e1'};
+async function request(params,signal){const res=await fetch('/api/stocks?'+new URLSearchParams(params),{cache:'no-store',signal});const d=await res.json();if(!res.ok||!d.ok)throw Error(d.error||'Research feed unavailable');return d;}
+function Comparison({r}){const cols=[r.base,r.bookConfirmedSubset,r.zeroToHero];return <div style={{overflowX:'auto'}}><table style={table}><thead><tr><th style={cell}>Metric</th>{headers.map(x=><th key={x} style={cell}>{x}</th>)}</tr></thead><tbody>{labels.map(([k,l])=><tr key={k}><th style={cell}>{l}</th>{cols.map((c,i)=><td key={i} style={{...cell,color:k==='estimatedNet'||k==='gross'?tone(c[k]):undefined}}>{percentKeys.has(k)?pct(c[k]):fmt(c[k])}</td>)}</tr>)}</tbody></table></div>}
+export default function StocksResearch(){
+ const [report,setReport]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[results,setResults]=useState([]),[dates,setDates]=useState([]),[date,setDate]=useState(''),[progress,setProgress]=useState('');const running=useRef(null);
+ const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}),year=Number(today.slice(0,4));
+ async function refresh(){try{setError('');setReport(await request({paperReport:'1'}));}catch(e){setError(e.message)}}
+ useEffect(()=>{void refresh();return()=>running.current?.abort();},[]);
+ async function loadDates(signal){const all=[];for(const y of [year-2,year-1,year]){const d=await request({researchExpiryYear:String(y)},signal);all.push(...d.dates);}const list=[...new Set(all)].sort();setDates(list);return list;}
+ async function run(all){if(running.current)return;const ctrl=new AbortController();running.current=ctrl;setBusy(true);setError('');try{
+  const list=all?(dates.length?dates:await loadDates(ctrl.signal)):(date?[date]:[]);
+  if(!list.length)throw Error('No expiry dates selected');
+  const done=new Set(results.filter(r=>!['REQUEST_FAILED','INCOMPLETE_INDEX_DATA','INCOMPLETE_CONTRACT_DATA','UNVERIFIED_GAP','MISSING_ENTRY_BAR'].includes(r.status)).map(r=>r.date));
+  const pending=all?list.filter(d=>!done.has(d)):list;
+  for(let i=0;i<pending.length;i++){
+   if(ctrl.signal.aborted)break;
+   const day=pending[i];setProgress('Processing '+day+' · '+(i+1)+' / '+pending.length);
+   try{const row=await request({researchBacktest:day},ctrl.signal);setResults(old=>[...old.filter(r=>r.date!==day),row].sort((a,b)=>a.date.localeCompare(b.date)));}
+   catch(e){if(ctrl.signal.aborted)break;setResults(old=>[...old.filter(r=>r.date!==day),{date:day,status:'REQUEST_FAILED',error:e.message}]);setError(e.message+' — batch stopped; resume after resolving feed/rate limit.');break;}
+  }
+ }catch(e){if(!ctrl.signal.aborted)setError(e.message)}finally{setProgress('');setBusy(false);running.current=null;}}
+ const closed=results.filter(r=>['STOP','T2','TIME_EXIT'].includes(r.status)),hits=closed.filter(r=>r.t1).length;
+ return <main style={{padding:16,background:'#f8fafc',color:'#172554'}}>
+ <h2>Strategy Research &amp; Backtesting</h2><p>Paper research only. Original trading rules unchanged. Sunil remains in its existing separate trial; it is not used by Zero-to-Hero. Missing observations never count as wins.</p>
+ <button style={button} onClick={refresh}>Refresh performance</button>{error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+ {report?.research?<><h3>Live paper comparison — Original / Books last 30 days, Zero-to-Hero available history</h3>{!report.zeroAvailable&&<p>Zero-to-Hero ledger unavailable; empty values are not verified.</p>}<Comparison r={report.research}/><p style={{fontSize:12}}>Books is a filtered subset of Original entries, not independent trades. Costs are estimated at published Groww rates, one lot, two orders. Actual contract notes, income tax and monthly API fee are not included. Coverage gaps and historical close marks excluded from verified results.</p>
+ <h3>Market condition comparison (research only)</h3><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Regime','Original verified','Original T1 %','Original net ₹','Books verified','Books T1 %','Books net ₹'].map(x=><th style={cell} key={x}>{x}</th>)}</tr></thead><tbody>{Object.entries(report.research.regimes).map(([k,r])=><tr key={k}>{[k,fmt(r.mayavi.verifiedClosed),pct(r.mayavi.target1Pct),fmt(r.mayavi.estimatedNet),fmt(r.bookConfirmedSubset.verifiedClosed),pct(r.bookConfirmedSubset.target1Pct),fmt(r.bookConfirmedSubset.estimatedNet)].map((v,i)=><td key={i} style={cell}>{v}</td>)}</tr>)}</tbody></table></div><p style={{fontSize:12}}>Research only; no automatic strategy switching until independent out-of-sample evidence supports it.</p>
+ <h3>Zero-to-Hero automatic paper ledger</h3><p style={{fontSize:12}}>NIFTY only, ₹3–30, preference ₹10–20; two consecutive closed candles beyond the opening range, RSI, futures VWAP/volume, OI, ADX/DI and narrow spread. One paper lot per expiry; entire premium may be lost. 1R/2R targets are hypothetical. Time exit observed at or after 3:20 PM.</p><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Date','Contract','Entry','Stop','T1','T2','Lot size','Exit','Status'].map(x=><th style={cell} key={x}>{x}</th>)}</tr></thead><tbody>{(report.zeroRows||[]).map(r=><tr key={r.id}>{[r.trade_day,r.strike+' '+r.side,fmt(r.entry),fmt(r.stop),fmt(r.target1),fmt(r.target2),fmt(r.lot_size),fmt(r.exit_price),r.coverage_gap?'GAP / '+r.status:r.status].map((v,i)=><td key={i} style={cell}>{v}</td>)}</tr>)}</tbody></table></div>{!report.zeroRows?.length&&<p>No verified entries recorded yet.</p>}</>:<p>Performance pending.</p>}
+ <h3>Two-year NIFTY expiry replay — opening-range proxy</h3><p>Uses actual historical index and expired-option candles from Groww, checks nearest eight OTM strikes only. Does not reconstruct full Mayavi/Books live gates, historical spreads, Greeks, OI or futures VWAP. Assumed 1% slippage per side; stop first if stop and target overlap. Historical lot sizes and fees are not inferred. Keep this tab open during the batch; no background run is claimed. Results retained in this tab only.</p>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><label>Expiry date <input type="date" value={date} max={today} onChange={e=>setDate(e.target.value)}/></label><button style={button} disabled={busy||!date} onClick={()=>run(false)}>Test one expiry</button><button style={button} disabled={busy} onClick={()=>run(true)}>Run / resume 2-year proxy</button><button style={button} disabled={!busy} onClick={()=>running.current?.abort()}>Stop</button><button style={button} disabled={busy||!results.length} onClick={()=>{const blob=new Blob([JSON.stringify(results,null,2)],{type:'application/json'});const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='nifty-expiry-proxy-results.json';a.click();URL.revokeObjectURL(u);}}>Export results</button></div>
+ <p>{progress||('Expiry dates found: '+(dates.length||'not loaded'))} · Processed: {results.length} · Closed simulated: {closed.length} · T1 hits: {hits} · T1 success: {closed.length?pct(100*hits/closed.length):'—'} · Gross premium points: {closed.length?fmt(closed.reduce((s,r)=>s+r.grossPoints,0)):'—'}</p>
+ <div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Expiry','Result','Strike','Direction','Entry','Exit','T1 hit','Gross points','Coverage'].map(x=><th key={x} style={cell}>{x}</th>)}</tr></thead><tbody>{[...results].reverse().map(r=><tr key={r.date}>{[r.date,r.status,r.strike??'—',r.signal?.side??'—',fmt(r.entry),fmt(r.exit),r.t1?'Yes':'—',fmt(r.grossPoints),r.coverage?r.coverage.contractsScreened+'/'+r.coverage.contractsAvailable+' screened · '+r.coverage.missingAtSignal+' missing':r.error||'—'].map((v,i)=><td key={i} style={{...cell,color:i===7?tone(r.grossPoints):undefined}}>{v}</td>)}</tr>)}</tbody></table></div>
+ </main>;
+}
