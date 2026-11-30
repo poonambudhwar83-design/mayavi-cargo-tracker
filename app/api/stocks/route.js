@@ -318,6 +318,18 @@ const sql=neon(url);if(!cron){const [u]=await sql`SELECT role,session_version,is
 if(!u?.is_active||u.role!=='admin'||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
 const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported instrument.'},400);
 const today=day(),now=Date.now(),year=Number(today.slice(0,4));
+if(q.get('sunilStatus')==='1'){
+ if(cron)return json({ok:false,error:'Forbidden'},403);
+ const clock=marketClock(now);
+ if(!clock.inHours)return json({ok:true,marketOpen:false,reason:'Market closed — no new Sunil entry'});
+ await initSunilPaper(sql);
+ const active=await activeSunil(sql);
+ const rows=await sql.query("SELECT snapshot,captured_at FROM mayavi_sunil_scan_status WHERE trade_day=$1::date LIMIT 1",[today]);
+ const record=rows?.[0],snap=record?.snapshot||null;
+ const age=record?now-Date.parse(record.captured_at):Infinity;
+ const activeToday=active&&String(active.trade_day instanceof Date?active.trade_day.toISOString().slice(0,10):active.trade_day).slice(0,10)===today;
+ return json({ok:true,marketOpen:true,capturedAt:record?.captured_at||null,scan:age>=-10000&&age<=90000?snap:null,active:activeToday?{strike:active.strike,side:active.side,expiry:active.expiry_text,setup:active.setup,plan:active.plan,state:active.state}:null,reason:!record?'Awaiting first scheduled Sunil scan':age>90000?'Latest scan stale — WAIT':snap?.error||null});
+}
 if(q.get('sunilReport')==='1'){if(cron)return json({ok:false,error:'Forbidden'},403);await initSunilPaper(sql);return json({ok:true,rows:await sunilReport(sql,today)});}
 if(cron){
  const ist=new Date(now+19800000),minute=ist.getUTCHours()*60+ist.getUTCMinutes();
