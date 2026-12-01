@@ -5,7 +5,7 @@ import {extractEquitySheets,reportTotals} from '../../../lib/growwEquityExcel.mj
 import {dateValue,amount} from '../../../lib/oldGrowwStatement.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-export const maxDuration=60;
+export const maxDuration=300;
 const respond=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 async function db(request){
  const user=readSession(request);if(user?.role!=='admin')return null;
@@ -33,9 +33,27 @@ export async function POST(request){
  const excel=(await import('exceljs')).default;const workbook=new excel.Workbook();
  try{await workbook.xlsx.load(bytes);}catch{return respond({ok:false,error:'Unable to open workbook. If protected, save an unlocked .xlsx copy in Excel first.'},422);}
  const sheets=[];let count=0;
- for(const ws of workbook.worksheets){if(ws.state==='veryHidden'||ws.state==='hidden')continue;if(ws.rowCount>20000||ws.columnCount>100)return respond({ok:false,error:'Workbook too large; split into smaller reports'},413);const rows=[];for(let i=1;i<=ws.rowCount;i++){const a=[];for(let j=1;j<=Math.min(ws.columnCount,100);j++)a.push(ws.getRow(i).getCell(j).value);rows.push(a);if(++count>30000)return respond({ok:false,error:'Workbook has too many rows'},413);}sheets.push({name:ws.name,rows});}
+ // Avoid materializing all empty cells across formatted worksheet ranges.
+ for(const ws of workbook.worksheets){
+ if(ws.state==='veryHidden'||ws.state==='hidden')continue;
+ const rows=[];let tooLarge=false;
+ ws.eachRow({includeEmpty:false},(row,i)=>{
+ if(tooLarge)return;
+ if(++count>100000||i>150000){tooLarge=true;return;}
+ const a=[];row.eachCell({includeEmpty:false},(cell,j)=>{if(j<=100)a[j-1]=cell.value;});
+ if(a.length)rows.push({i,a});
+ });
+ if(tooLarge)return respond({ok:false,error:'Workbook has over 100,000 populated rows. Export smaller date periods.'},413);
+ sheets.push({name:ws.name,rows:rows.map(r=>r.a),rowNumbers:rows.map(r=>r.i)});
+ }
+ console.info('Groww F&O workbook loaded',{bytes:bytes.length,sheets:sheets.map(s=>({name:s.name,rows:s.rows.length}))});
  const details=extractEquitySheets(sheets,!!workbook.properties.date1904,'fno');
- if(details.sheets.reduce((n,s)=>n+s.rows.length,0)>12000)return respond({ok:false,error:'Too many detail rows; split by year'},413);
+ if(details.sheets.reduce((n,s)=>n+s.rows.length,0)>12000){
+ const compact=details.sheets.filter(s=>/contract\s*level/i.test(s.name)&&s.rows.length&&!s.issues.length);
+ if(compact.length!==1||compact[0].rows.length>12000)return respond({ok:false,error:'Too many detail rows; export smaller date periods'},413);
+ details.sheets=compact;details.warnings.push('Large workbook: imported complete Contract Level totals only. Trade Level detail omitted to prevent duplicate counting and oversized upload.');
+ }
+ console.info('Groww F&O report parsed',{sheets:details.sheets.map(s=>({name:s.name,rows:s.rows.length,issues:s.issues.length}))});
  if(!details.sheets.some(s=>s.rows.length))return respond({ok:false,error:'No recognized F&O contract and P&L detail columns found. Check the workbook headings.'},422);
  await sql`INSERT INTO mayavi_old_fno_drafts(owner,file_hash,filename,details) VALUES(${owner},${hash},${String(file.name).slice(0,200)},${JSON.stringify(details)}::jsonb) ON CONFLICT(owner,file_hash) DO NOTHING`;
  return respond({ok:true,hash,filename:file.name,...details});
@@ -56,5 +74,5 @@ export async function POST(request){
  if(existing.some(r=>r.period_start<=end&&r.period_end>=start))return respond({ok:false,error:'Report date range overlaps a saved F&O P&L report. Upload only non-overlapping periods to avoid double counting.'},409);
  const inserted=await sql`INSERT INTO mayavi_old_fno_reports(owner,file_hash,filename,period_start,period_end,report_charges,details,totals) VALUES(${owner},${b.hash},${draft.filename},${start}::date,${end}::date,${reportCharges},${JSON.stringify(details)}::jsonb,${JSON.stringify(computed)}::jsonb) ON CONFLICT(owner,file_hash) DO NOTHING RETURNING file_hash`;
  return respond({ok:true,duplicate:!inserted.length,reports:await list(ctx)});
- }catch{return respond({ok:false,error:'Could not process the F&O P&L workbook'},500);}
+ }catch(e){console.error('Groww F&O import failed',e?.name||'Error',String(e?.message||'').slice(0,300));return respond({ok:false,error:'Could not process the F&O P&L workbook. Retry once or upload a smaller date range.'},500);}
 }
