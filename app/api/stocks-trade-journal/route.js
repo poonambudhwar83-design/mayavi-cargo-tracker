@@ -36,3 +36,15 @@ export async function POST(request){try{
  await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl) VALUES(${owner},${id},${date},${market},${expiry},${strike},${type},${side},${lots},${lotSize},${entry},${exit},${close},${remarks},${reported}) ON CONFLICT(owner,id) DO UPDATE SET trade_date=EXCLUDED.trade_date,market=EXCLUDED.market,expiry=EXCLUDED.expiry,strike=EXCLUDED.strike,option_type=EXCLUDED.option_type,side=EXCLUDED.side,lots=EXCLUDED.lots,lot_size=CASE WHEN mayavi_personal_trade_journal.market=EXCLUDED.market THEN mayavi_personal_trade_journal.lot_size ELSE EXCLUDED.lot_size END,entry=EXCLUDED.entry,exit=EXCLUDED.exit,close_premium=EXCLUDED.close_premium,remarks=EXCLUDED.remarks,reported_pl=EXCLUDED.reported_pl`;
  return json({ok:true,rows:await list(ctx)});
  }catch{return json({ok:false,error:'Could not save trade'},500);}}
+
+export async function DELETE(request){
+ try{
+ const ctx=await db(request);if(!ctx)return json({ok:false,error:'Admin access required'},403);
+ if(!request.headers.get('content-type')?.includes('application/json'))return json({ok:false,error:'JSON required'},415);
+ let id;try{const b=await request.json();id=b?.id;if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))throw Error('Invalid ID');}catch{return json({ok:false,error:'Invalid trade ID'},400);}
+ const {sql,owner}=ctx;
+ const deleted=await sql`DELETE FROM mayavi_personal_trade_journal WHERE owner=${owner} AND id=${id} RETURNING id`;
+ if(!deleted.length)return json({ok:false,error:'Trade not found'},404);
+ return json({ok:true,rows:await list(ctx)});
+ }catch{return json({ok:false,error:'Could not delete trade'},500);}
+}
