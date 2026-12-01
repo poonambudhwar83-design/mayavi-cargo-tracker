@@ -1,25 +1,14 @@
 import {neon} from '@neondatabase/serverless';
 import {createHash} from 'node:crypto';
+import {accessToken,invalidateToken} from '../../../lib/personalGrowwAuth.js';
 import {readSession} from '../../../lib/mayaviAuth.js';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=60;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
-let token=null,until=0,job=null;
-async function accessToken(){
- if(token&&Date.now()<until)return token;
- if(job)return job;
- job=(async()=>{const key=process.env.GROWW_API_KEY,secret=process.env.GROWW_API_SECRET;if(!key||!secret)throw Error('Groww API is not configured');
- const timestamp=String(Math.floor(Date.now()/1000)),checksum=createHash('sha256').update(secret+timestamp).digest('hex');
- const r=await fetch('https://api.groww.in/v1/token/api/access',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({key_type:'approval',checksum,timestamp}),cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(!r.ok)throw Error('Groww authentication HTTP '+r.status+' — check daily approval');
- const b=await r.json();if(!b.token||b.isActive===false)throw Error('Groww approval pending');
- token=b.token;const raw=String(b.expiry||'').replace(' ','T'),expiry=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(raw)?raw:raw+'+05:30');until=Number.isFinite(expiry)&&expiry>Date.now()+30000?Math.min(expiry-30000,Date.now()+21600000):Date.now()+300000;return token;
- })().finally(()=>{job=null});return job;
-}
 async function get(path,params){const url=new URL('https://api.groww.in'+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
- const r=await fetch(url,{headers:{Authorization:'Bearer '+await accessToken(),Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(r.status===401){token=null;until=0;}if(!r.ok)throw Error('Groww historical HTTP '+r.status);
+ const auth=await accessToken();const r=await fetch(url,{headers:{Authorization:'Bearer '+auth,Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(r.status===401)await invalidateToken(auth);if(!r.ok)throw Error('Groww historical HTTP '+r.status);
  const b=await r.json();if(b.status!=='SUCCESS')throw Error('Groww historical request not successful');return b.payload;
 }
 
@@ -76,7 +65,8 @@ export async function GET(request){
  try{
  const sql=neon(url),rows=await sql`SELECT DISTINCT market,expiry::text,strike::text,option_type FROM mayavi_personal_trade_journal WHERE owner=${session.username} AND trade_date=${date}::date AND NOT deleted ORDER BY market,expiry::text,strike::text,option_type`;
  const closed=date<today||new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})>='15:35:00',highs={};let missing=0,partial=0;
- const selected=rows.slice(0,32),errors={};let master=new Map();try{master=await instrumentMaster(selected);}catch(e){console.warn('personal_high_master',String(e.message).slice(0,120));}
+ const selected=rows.slice(0,32),errors={};
+ if(selected.length){try{await accessToken();}catch(e){const reason=String(e.message||'Groww authentication failed');console.warn('personal_high_auth',reason);return json({ok:true,highs:{},warning:selected.length+' contract(s) pending: '+reason});}}let master=new Map();try{master=await instrumentMaster(selected);}catch(e){console.warn('personal_high_master',String(e.message).slice(0,120));}
  const deadline=Date.now()+42000;
  for(let i=0;i<selected.length;i+=3){if(Date.now()>deadline){missing+=selected.length-i;break;}await Promise.all(selected.slice(i,i+3).map(async r=>{try{const h=await high(r,date,closed,master);if(h){highs[key(r)]=h;if(!h.complete)partial++;}else{missing++;errors[key(r)]='Contract not supported';}}catch(e){missing++;errors[key(r)]=String(e.message||'Historical request failed').slice(0,120);}}));}
  missing+=rows.length-selected.length;
