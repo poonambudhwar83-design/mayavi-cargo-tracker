@@ -63,6 +63,7 @@ export async function POST(request){
  if(b.action!=='save'||b.reviewed!==true||!start||!end||start>end||!/^[a-f0-9]{64}$/.test(b.hash||'')||!Array.isArray(b.sheets)||!b.sheets.length)return respond({ok:false,error:'Confirm report date range and detail sheets before saving'},400);
  const draft=(await sql`SELECT filename,details FROM mayavi_old_fno_drafts WHERE owner=${owner} AND file_hash=${b.hash}`)[0];
  if(!draft)return respond({ok:false,error:'Upload the workbook again'},404);
+ if(b.sheets.length!==1)return respond({ok:false,error:'Select only one detail sheet. Summary and trade-level sheets may contain the same P&L.'},400);
  const chosen=draft.details.sheets.filter(s=>b.sheets.includes(s.name));
  if(!chosen.length||chosen.some(s=>s.issues.length))return respond({ok:false,error:'A selected sheet has unresolved parsing errors. Correct the source workbook before saving.'},422);
  const details=chosen.flatMap(s=>s.rows.map(r=>({...r,sheet:s.name})));
