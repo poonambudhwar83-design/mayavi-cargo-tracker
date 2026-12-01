@@ -1,0 +1,61 @@
+import {neon} from '@neondatabase/serverless';
+import {createHash} from 'node:crypto';
+import {readSession} from '../../../lib/mayaviAuth.js';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+export const maxDuration=60;
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+let token=null,until=0,job=null;
+async function accessToken(){
+ if(token&&Date.now()<until)return token;
+ if(job)return job;
+ job=(async()=>{const key=process.env.GROWW_API_KEY,secret=process.env.GROWW_API_SECRET;if(!key||!secret)throw Error('Groww API is not configured');
+ const timestamp=String(Math.floor(Date.now()/1000)),checksum=createHash('sha256').update(secret+timestamp).digest('hex');
+ const r=await fetch('https://api.groww.in/v1/token/api/access',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({key_type:'approval',checksum,timestamp}),cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error('Groww authentication HTTP '+r.status+' — check daily approval');
+ const b=await r.json();if(!b.token||b.isActive===false)throw Error('Groww approval pending');
+ token=b.token;const raw=String(b.expiry||'').replace(' ','T'),expiry=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(raw)?raw:raw+'+05:30');until=Number.isFinite(expiry)&&expiry>Date.now()+30000?Math.min(expiry-30000,Date.now()+21600000):Date.now()+300000;return token;
+ })().finally(()=>{job=null});return job;
+}
+async function get(path,params){const url=new URL('https://api.groww.in'+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
+ const r=await fetch(url,{headers:{Authorization:'Bearer '+await accessToken(),Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(r.status===401){token=null;until=0;}if(!r.ok)throw Error('Groww order history HTTP '+r.status);
+ const b=await r.json();if(b.status!=='SUCCESS')throw Error('Groww did not return successful order history');return b.payload;
+}
+
+function timestamp(v){if(typeof v==='number'||(typeof v==='string'&&/^\d{10,13}$/.test(v))){const n=Number(v);return Number.isFinite(n)&&n>=1e9?n<1e12?n*1000:n:null;}if(typeof v!=='string'||!v)return null;const s=v.replace(' ','T');const t=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(s)?s:s+'+05:30');return Number.isFinite(t)?t:null;}
+
+const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const key=r=>[r.market,r.expiry,Number(r.strike),r.option_type].join('|');
+const cache=new Map();
+async function high(r,date,closed){
+ if(!['NIFTY','BANKNIFTY','SENSEX'].includes(r.market)||!['CE','PE'].includes(r.option_type)||!/^\d{4}-\d{2}-\d{2}$/.test(r.expiry)||!(Number(r.strike)>0))return null;
+ const [year,month,day]=r.expiry.split('-');if(!months[Number(month)-1])return null;
+ const exchange=r.market==='SENSEX'?'BSE':'NSE',groww_symbol=[exchange,r.market,day+months[Number(month)-1]+year.slice(2),Number(r.strike),r.option_type].join('-');
+ const ck=date+'|'+groww_symbol;if(cache.has(ck))return cache.get(ck);
+ const p=await get('/v1/historical/candles',{exchange,groww_symbol,segment:'FNO',start_time:date+' 09:15:00',end_time:date+' 15:30:00',candle_interval:'5minute'});
+ const start=Date.parse(date+'T09:15:00+05:30'),end=Date.parse(date+'T15:30:00+05:30'),candles=new Map();
+ for(const c of Array.isArray(p?.candles)?p.candles:[]){
+ if(!Array.isArray(c)||c[2]==null||c[2]===''||!Number.isFinite(Number(c[2]))||Number(c[2])<0)continue;
+ const t=timestamp(c[0]);if(t==null||t<start||t>=end||(t-start)%300000!==0||t>Date.now())continue;
+ candles.set(t,Math.max(Number(c[2]),candles.get(t)??0));
+ }
+ if(!candles.size)return null;
+ const result={high:Number(Math.max(...candles.values()).toFixed(2)),complete:closed&&candles.size===75};
+ if(result.complete){if(cache.size>=1000)cache.clear();cache.set(ck,result);}
+ return result;
+}
+export async function GET(request){
+ const session=readSession(request);if(session?.role!=='admin')return json({ok:false,error:'Admin access required'},403);
+ const date=new URL(request.url).searchParams.get('date')||'',parsed=new Date(date+'T00:00:00Z'),today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date||date>today)return json({ok:false,error:'Invalid date'},400);
+ const url=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED;if(!url)return json({ok:false,error:'Database unavailable'},503);
+ try{
+ const sql=neon(url),rows=await sql`SELECT DISTINCT market,expiry::text,strike::text,option_type FROM mayavi_personal_trade_journal WHERE owner=${session.username} AND trade_date=${date}::date AND NOT deleted ORDER BY market,expiry::text,strike::text,option_type`;
+ const closed=date<today||new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})>='15:35:00',highs={};let missing=0,partial=0;
+ const selected=rows.slice(0,32);
+ for(let i=0;i<selected.length;i+=8){await Promise.all(selected.slice(i,i+8).map(async r=>{try{const h=await high(r,date,closed);if(h){highs[key(r)]=h;if(!h.complete)partial++;}else missing++;}catch{missing++;}}));}
+ missing+=rows.length-selected.length;
+ return json({ok:true,highs,warning:[missing?missing+' contract(s) day high pending — check Groww approval or history availability.':'',partial?partial+' contract(s) have incomplete candle coverage; observed highs are marked.':''].filter(Boolean).join(' ')});
+ }catch{return json({ok:false,error:'Historical premium unavailable'},502);}
+}
