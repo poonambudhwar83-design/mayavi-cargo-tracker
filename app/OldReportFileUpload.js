@@ -1,0 +1,19 @@
+'use client';
+import {useEffect,useState} from 'react';
+const api='/api/stocks-old-report-files';
+const btn={padding:8,border:'1px solid #94a3b8',borderRadius:6,background:'#fff',color:'#172554',fontWeight:700,cursor:'pointer'};
+export default function OldReportFileUpload({kind,title,onDraft}){
+ const [file,setFile]=useState(null),[password,setPassword]=useState(''),[files,setFiles]=useState([]),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ useEffect(()=>{fetch(api+'?kind='+kind,{cache:'no-store'}).then(r=>r.json()).then(d=>{if(!d.ok)throw Error(d.error);setFiles(d.files);}).catch(e=>setError(e.message));},[kind]);
+ async function upload(){setBusy(true);setError('');setNotice('');try{const body=new FormData();body.append('kind',kind);body.append('file',file);body.append('password',password);const d=await fetch(api,{method:'POST',body}).then(r=>r.json());if(!d.ok)throw Error(d.error);setFiles(d.files);setPreview(d);setNotice(d.duplicate?'Same file already uploaded; reusing extracted data.':'Report uploaded and extracted.');if(onDraft&&d.rows?.length)onDraft({...d,imageHash:d.hash});}catch(e){setError(e.message);}finally{setBusy(false);setPassword('');}}
+ async function open(hash){setBusy(true);setError('');try{const d=await fetch(api+'?kind='+kind+'&hash='+hash,{cache:'no-store'}).then(r=>r.json());if(!d.ok)throw Error(d.error);setPreview(d);if(onDraft&&d.rows?.length)onDraft({...d,imageHash:d.hash});}catch(e){setError(e.message);}finally{setBusy(false);}}
+ return <section style={{margin:'12px 0',padding:12,border:'1px solid #94a3b8',borderRadius:8,background:'#fff'}}>
+ <h3 style={{margin:'0 0 8px'}}>{title}</h3><label>Choose File <input type="file" accept=".pdf,.xlsx,.csv" onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setNotice('');setError('');}}/></label> <button style={btn} disabled={busy||!file} onClick={upload}>{busy?'Reading…':'Upload & extract'}</button>
+ {file?.name.toLowerCase().endsWith('.pdf')&&<label style={{display:'block',marginTop:6}}>PDF password (only if required) <input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Optional"/></label>}
+ <small style={{display:'block',marginTop:6}}>PDF, XLSX or CSV · up to 4 MB per file. Password is used for extraction only and not saved.</small>
+ {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}{notice&&<p role="status">{notice}</p>}
+ {files.length>0&&<details><summary>{files.length} uploaded report(s)</summary>{files.map(f=><div key={f.file_hash} style={{padding:4}}>{f.filename} ({f.format}) <button style={btn} disabled={busy} onClick={()=>open(f.file_hash)}>View extracted report</button></div>)}</details>}
+ {preview&&<div><p>{preview.filename} — {preview.count} extracted source rows.</p>{kind==='balance'?<p>{preview.rows?.length||0} transaction candidates added to the review table. Confirm each debit, credit and category before saving.</p>:<p>Supporting report saved as extracted source data. It does not automatically change realized P&amp;L totals.</p>}{preview.issues?.length>0&&<details open><summary style={{color:'#b91c1c'}}>Unclear entries / pages ({preview.issues.length})</summary><ul>{preview.issues.slice(0,100).map((x,i)=><li key={i}>{x}</li>)}</ul></details>}
+ <details><summary>Source preview</summary>{preview.sheets?.map((s,i)=><details key={i}><summary>{s.name} ({s.rows.length} rows)</summary><div style={{overflowX:'auto',maxHeight:350}}><table style={{whiteSpace:'nowrap',fontSize:12,borderCollapse:'collapse'}}><tbody>{s.rows.slice(0,300).map((r,j)=><tr key={j}>{r.map((v,k)=><td key={k} style={{border:'1px solid #cbd5e1',padding:4}}>{v}</td>)}</tr>)}</tbody></table></div>{s.rows.length>300&&<small>First 300 source rows shown; full extracted sheet retained.</small>}</details>)}</details></div>}
+ </section>;
+}
