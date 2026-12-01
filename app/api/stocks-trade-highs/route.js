@@ -65,11 +65,32 @@ export async function GET(request){
  try{
  const sql=neon(url),rows=await sql`SELECT DISTINCT market,expiry::text,strike::text,option_type FROM mayavi_personal_trade_journal WHERE owner=${session.username} AND trade_date=${date}::date AND NOT deleted ORDER BY market,expiry::text,strike::text,option_type`;
  const closed=date<today||new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})>='15:35:00',highs={};let missing=0,partial=0;
- const selected=rows.slice(0,32),errors={};
- if(selected.length){try{await accessToken();}catch(e){const reason=String(e.message||'Groww authentication failed');console.warn('personal_high_auth',reason);return json({ok:true,highs:{},warning:selected.length+' contract(s) pending: '+reason});}}let master=new Map();try{master=await instrumentMaster(selected);}catch(e){console.warn('personal_high_master',String(e.message).slice(0,120));}
+ await sql`CREATE TABLE IF NOT EXISTS mayavi_option_session_highs (trade_date date NOT NULL,contract_key text NOT NULL,data jsonb NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(trade_date,contract_key))`;
+ const stored=await sql`SELECT contract_key,data FROM mayavi_option_session_highs WHERE trade_date=${date}::date AND contract_key=ANY(${rows.map(key)}::text[])`;
+ const saved=new Map(stored.map(r=>[r.contract_key,r.data]));
+ for(const r of rows){const h=saved.get(key(r));if(h&&Array.isArray(h.candles)&&h.candles.length&&Number.isFinite(h.high))highs[key(r)]={...h,session_closed:closed};}
+ const pending=rows.filter(r=>!highs[key(r)]?.complete),selected=pending.slice(0,32),errors={};
+ if(selected.length){
+ try{await accessToken();}catch(e){const reason=String(e.message||'Groww authentication failed');console.warn('personal_high_auth',reason);return json({ok:true,highs,warning:pending.length+' contract(s) awaiting full historical data: '+reason});}
+ let master=new Map();try{master=await instrumentMaster(selected);}catch(e){console.warn('personal_high_master',String(e.message).slice(0,120));}
  const deadline=Date.now()+42000;
- for(let i=0;i<selected.length;i+=3){if(Date.now()>deadline){missing+=selected.length-i;break;}await Promise.all(selected.slice(i,i+3).map(async r=>{try{const h=await high(r,date,closed,master);if(h){highs[key(r)]=h;if(!h.complete)partial++;}else{missing++;errors[key(r)]='Contract not supported';}}catch(e){missing++;errors[key(r)]=String(e.message||'Historical request failed').slice(0,120);}}));}
- missing+=rows.length-selected.length;
+ for(let i=0;i<selected.length;i+=3){if(Date.now()>deadline)break;
+ await Promise.all(selected.slice(i,i+3).map(async r=>{const k=key(r);try{
+ const h=await high(r,date,closed,master);if(!h){errors[k]='Contract not supported';return;}
+ const old=highs[k];
+ if(old&&!old.complete){
+ const merged=new Map(old.candles);for(const [t,v] of h.candles)merged.set(t,Math.max(v,merged.get(t)??v));
+ h.candles=[...merged.entries()].sort((a,b)=>a[0]-b[0]);
+ const max=Math.max(...merged.values()),times=h.candles.filter(([,v])=>v===max).map(([t])=>t);
+ h.high=Number(max.toFixed(2));h.high_time=new Date(times[0]).toISOString();h.high_ties=times.length;
+ h.complete=closed&&merged.size===75;
+ }
+ highs[k]=h;
+ await sql`INSERT INTO mayavi_option_session_highs(trade_date,contract_key,data) VALUES(${date}::date,${k},${JSON.stringify(h)}::jsonb) ON CONFLICT(trade_date,contract_key) DO UPDATE SET data=EXCLUDED.data,updated_at=now() WHERE NOT COALESCE((mayavi_option_session_highs.data->>'complete')::boolean,false) AND (COALESCE((EXCLUDED.data->>'complete')::boolean,false) OR jsonb_array_length(EXCLUDED.data->'candles')>=jsonb_array_length(mayavi_option_session_highs.data->'candles'))`;
+ }catch(e){errors[k]=String(e.message||'Historical request failed').slice(0,120);}}));
+ }
+ }
+ missing=rows.filter(r=>!highs[key(r)]).length;partial=rows.filter(r=>highs[key(r)]&&!highs[key(r)].complete).length;
  console.info('personal_option_highs',JSON.stringify({date,contracts:rows.length,received:Object.keys(highs).length,missing,partial,errors}));
  return json({ok:true,highs,warning:[missing?missing+' contract(s) high pending: '+([...new Set(Object.values(errors))].join('; ')||'request limit or history unavailable')+'.':'',partial?partial+' contract(s) have incomplete candle coverage; observed highs are marked.':''].filter(Boolean).join(' ')});
  }catch{return json({ok:false,error:'Historical premium unavailable'},502);}
