@@ -1,3 +1,4 @@
+import {neon} from '@neondatabase/serverless';
 import {createHash} from 'node:crypto';
 import {readSession} from '../../../lib/mayaviAuth.js';
 export const runtime='nodejs';
@@ -25,17 +26,50 @@ async function get(path,params){const url=new URL('https://api.groww.in'+path);f
 }
 const split=s=>(s.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)||[]).filter((v,i,a)=>v!==''||i<a.length-1).map(v=>v.replace(/,$/,'').replace(/^"|"$/g,'').replace(/""/g,'"').trim());
 async function instruments(wanted){const r=await fetch('https://growwapi-assets.groww.in/instruments/instrument.csv',{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Instrument master unavailable');
- const lines=(await r.text()).split(/\r?\n/),h=split(lines.shift()||'').map(x=>x.replace(/^\uFEFF/,'')),keys=['exchange','trading_symbol','underlying_symbol','expiry_date','instrument_type','strike_price','lot_size','segment'];
+ const lines=(await r.text()).split(/\r?\n/),h=split(lines.shift()||'').map(x=>x.replace(/^\uFEFF/,'')),keys=['exchange','trading_symbol','underlying_symbol','expiry_date','instrument_type','strike_price','lot_size','segment','groww_symbol'];
  if(keys.some(k=>!h.includes(k)))throw Error('Instrument master columns unavailable');
  const map=new Map();
  for(const line of lines){if(!line.includes('NIFTY')&&!line.includes('SENSEX'))continue;const a=split(line),v=k=>a[h.indexOf(k)],key=v('exchange')+'|'+v('trading_symbol');if(!wanted.has(key)||v('segment')!=='FNO')continue;
  const market=v('underlying_symbol'),expiry=v('expiry_date'),option_type=v('instrument_type'),strike=Number(v('strike_price')),lot_size=Number(v('lot_size'));
- if(Object.hasOwn(sizes,market)&&['CE','PE'].includes(option_type)&&/^\d{4}-\d{2}-\d{2}$/.test(expiry)&&strike>0&&lot_size===sizes[market])map.set(key,{market,expiry,option_type,strike,lot_size});
+ if(Object.hasOwn(sizes,market)&&['CE','PE'].includes(option_type)&&/^\d{4}-\d{2}-\d{2}$/.test(expiry)&&strike>0&&lot_size===sizes[market])map.set(key,{market,expiry,option_type,strike,lot_size,groww_symbol:v('groww_symbol')});
  }return map;
 }
 function timestamp(v){if(typeof v!=='string'||!v)return null;const s=v.replace(' ','T');const t=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(s)?s:s+'+05:30');return Number.isFinite(t)?t:null;}
 function stableId(key){const h=createHash('sha256').update(key).digest('hex').slice(0,32);return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
-export async function GET(request){
+function cycles(fills,lot){
+ const sorted=[...fills].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
+ if(sorted.some((f,i)=>i>0&&f.time===sorted[i-1].time&&f.side!==sorted[i-1].side))throw Error('Ambiguous execution order');
+ let net=0,opened=0,closed=0,inValue=0,outValue=0,ids=[],out=[],start=null;
+ for(const f of sorted){
+ let left=f.quantity;
+ const sign=f.side==='BUY'?1:-1;
+ while(left>0){
+ if(net===0){start=f.time;opened=closed=inValue=outValue=0;ids=[];}
+ if(net===0||Math.sign(net)===sign){net+=sign*left;opened+=left;inValue+=left*f.price;ids.push(f.id+':open:'+left);left=0;}
+ else{const q=Math.min(Math.abs(net),left),side=net>0?'BUY':'SELL';net+=sign*q;left-=q;closed+=q;outValue+=q*f.price;ids.push(f.id+':close:'+q);
+ if(net===0){if(opened!==closed||opened%lot!==0)throw Error('Quantity does not match exchange lot size');
+ out.push({side,lots:String(opened/lot),entry:inValue/opened,exit:outValue/closed,pl:(outValue-inValue)*(side==='BUY'?1:-1),ids:[...ids],start,end:f.time});}}
+ }
+ }return {out,net};
+}
+async function fillsFor(o,date){
+ const all=new Map();let done=false;
+ for(let page=0;page<10;page++){const p=await get('/v1/order/trades/'+encodeURIComponent(o.id),{segment:'FNO',page,page_size:50});if(!Array.isArray(p?.trade_list))throw Error('Fill list missing');
+ for(const x of p.trade_list){const id=String(x.groww_trade_id||x.exchange_trade_id||''),time=timestamp(x.trade_date_time),quantity=Number(x.quantity),price=x.price==null?NaN:Number(x.price);
+ if(!id||String(x.groww_order_id)!==o.id||String(x.trading_symbol)!==o.symbol||String(x.exchange)!==o.exchange||String(x.product)!==o.product||String(x.transaction_type)!==o.side||x.trade_status!=='COMPLETED'||!time||new Date(time).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})!==date||!Number.isInteger(quantity)||quantity<=0||!Number.isFinite(price)||price<0)throw Error('Unverified execution');
+ all.set(id,{id,time,quantity,price,side:o.side});}
+ if(p.trade_list.length<50){done=true;break;}}
+ const rows=[...all.values()];if(!done||rows.reduce((s,f)=>s+f.quantity,0)!==o.quantity)throw Error('Fill quantity mismatch');return rows;
+}
+async function closing(meta,date,exchange){
+ if(new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false})<'15:35:00'||!meta.groww_symbol)return '';
+ try{const p=await get('/v1/historical/candles',{exchange,segment:'FNO',groww_symbol:meta.groww_symbol,start_time:date+' 15:25:00',end_time:date+' 15:30:00',candle_interval:'5minute'});
+ const target=Date.parse(date+'T15:25:00+05:30');
+ const row=p?.candles?.find(c=>Array.isArray(c)&&(typeof c[0]==='number'?(c[0]<1e12?c[0]*1000:c[0]):timestamp(c[0]))===target);
+ const price=row?.[4];return price!=null&&Number.isFinite(Number(price))&&Number(price)>=0?Number(price).toFixed(2):'';
+ }catch{return '';}
+}
+async function run(request,write){
  const session=readSession(request);if(session?.role!=='admin')return json({ok:false,error:'Admin access required'},403);
  try{
  const all=new Map();let complete=false;
@@ -45,14 +79,44 @@ export async function GET(request){
  let master=new Map();try{if(orders.length)master=await instruments(new Set(orders.map(o=>o.exchange+'|'+o.symbol)));}catch{warnings.push('Instrument master unavailable; orders are visible but automatic pairing is unavailable.');}
  const groups=new Map();for(const o of orders){const k=o.exchange+'|'+o.symbol+'|'+o.product;const a=groups.get(k)||[];a.push(o);groups.set(k,a);}
  const pairs=[],unmatched=[];
+ let positions=[];try{const p=await get('/v1/positions/user',{segment:'FNO'});if(!Array.isArray(p?.positions))throw Error('Missing positions');positions=p.positions;}catch{warnings.push('Positions reconciliation unavailable; automatic import blocked.');}
  if(complete)for(const group of groups.values()){
- group.sort((a,b)=>(a.time??0)-(b.time??0));
- const a=group[0],b=group[1],meta=master.get(a.exchange+'|'+a.symbol);
- // Conservative: only unambiguous two-order groups, equal executed quantity; user confirms no overnight position.
- if(group.length!==2||!meta||!a.product||!a.time||!b.time||a.time>=b.time||a.trade_date!==date||b.trade_date!==date||!['BUY','SELL'].includes(a.side)||!['BUY','SELL'].includes(b.side)||a.side===b.side||a.quantity!==b.quantity||!Number.isInteger(a.quantity)||a.quantity%meta.lot_size!==0||a.price==null||b.price==null||!Number.isFinite(a.price)||!Number.isFinite(b.price)||a.price<0||b.price<0){unmatched.push(...group.map(x=>x.id));continue;}
- const pl=(b.price-a.price)*a.quantity*(a.side==='BUY'?1:-1);
- pairs.push({...meta,id:stableId('groww|'+date+'|'+a.id+'|'+b.id),date,side:a.side,lots:String(a.quantity/meta.lot_size),entry:a.price,exit:b.price.toFixed(2),reported_pl:pl.toFixed(2),close_premium:'',remarks:'Groww order averages; '+a.id+' / '+b.id,orderIds:[a.id,b.id]});
+ const a=group[0],meta=master.get(a.exchange+'|'+a.symbol);
+ try{
+ if(!meta||!a.product||group.some(o=>!['BUY','SELL'].includes(o.side)||!Number.isInteger(o.quantity)))throw Error('Unsupported or unresolved contract');
+ const matched=positions.filter(p=>p.trading_symbol===a.symbol&&p.exchange===a.exchange&&p.product===a.product);
+ if(matched.length!==1)throw Error('Broker position missing or ambiguous');
+ const p=matched[0];if(p.net_carry_forward_quantity==null||Number(p.net_carry_forward_quantity)!==0||p.carry_forward_credit_quantity==null||p.carry_forward_debit_quantity==null||Number(p.carry_forward_credit_quantity)!==0||Number(p.carry_forward_debit_quantity)!==0)throw Error('Carry-forward position: manual review');
+ if(group.length>60)throw Error('Too many orders for one request');
+ const fills=[];for(let i=0;i<group.length;i+=4){const batch=await Promise.all(group.slice(i,i+4).map(o=>fillsFor(o,date)));fills.push(...batch.flat());}
+ if(new Set(fills.map(f=>f.id)).size!==fills.length)throw Error('Duplicate execution IDs');
+ const result=cycles(fills,meta.lot_size);
+ // Import only completely flat same-day contracts with broker P&L corroboration.
+ if(result.net!==0||p.quantity==null||Number(p.quantity)!==0)throw Error('Open quantity: review after closing');
+ const sum=result.out.reduce((s,c)=>s+c.pl,0);
+ if(p.realised_pnl==null||!Number.isFinite(Number(p.realised_pnl))||Math.abs(sum-Number(p.realised_pnl))>0.05)throw Error('Calculated P&L differs from broker');
+ const close=await closing(meta,date,a.exchange);
+ for(const c of result.out){const id=stableId('groww-fills|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product+'|'+c.ids.join('|'));
+ pairs.push({...meta,id,date,side:c.side,lots:c.lots,entry:c.entry,exit:c.exit.toFixed(6),reported_pl:c.pl.toFixed(2),close_premium:close,remarks:'Groww verified fills; '+new Date(c.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+'–'+new Date(c.end).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+(close?'; final 5-min candle close':' ; close pending')});}
+ }catch(e){unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);}
  }
- return json({ok:true,date,orders,pairs,unmatched,complete,warnings});
+ let imported=0,skipped=0;
+ if(write&&pairs.length){
+ const url=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED;
+ if(!url)throw Error('Database unavailable');const sql=neon(url),owner=session.username;
+ await sql`CREATE TABLE IF NOT EXISTS mayavi_personal_trade_journal (owner text NOT NULL,id uuid NOT NULL,trade_date date NOT NULL,market text NOT NULL,expiry date NOT NULL,strike numeric(12,2) NOT NULL,option_type text NOT NULL,side text NOT NULL,lots integer NOT NULL,lot_size integer NOT NULL,entry numeric(12,2) NOT NULL,exit numeric(12,2),close_premium numeric(12,2),remarks text NOT NULL DEFAULT '',PRIMARY KEY(owner,id))`;
+ await sql`ALTER TABLE mayavi_personal_trade_journal ADD COLUMN IF NOT EXISTS reported_pl numeric(16,2), ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual', ADD COLUMN IF NOT EXISTS exact_exit numeric(16,6)`;
+ for(const p of pairs){
+ const inserted=await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl,source,exact_exit)
+ SELECT ${owner},${p.id}::uuid,${p.date}::date,${p.market},${p.expiry}::date,${p.strike},${p.option_type},${p.side},${p.lots}::integer,${p.lot_size},${p.entry.toFixed(2)},${Number(p.exit).toFixed(2)},${p.close_premium||null},${p.remarks},${p.reported_pl},'groww',${p.exit}
+ WHERE NOT EXISTS(SELECT 1 FROM mayavi_personal_trade_journal WHERE owner=${owner} AND trade_date=${p.date}::date AND market=${p.market} AND expiry=${p.expiry}::date AND strike=${p.strike} AND option_type=${p.option_type} AND source='manual' AND NOT deleted)
+ ON CONFLICT(owner,id) DO NOTHING RETURNING id`;
+ if(inserted.length)imported++;else skipped++;
+ }
+ }
+ return json({ok:true,date,orders,pairs,unmatched,complete,warnings,imported,skipped});
  }catch(e){return json({ok:false,error:String(e.message||'Groww sync failed')},502);}
 }
+
+export async function GET(request){return run(request,false);}
+export async function POST(request){if(!request.headers.get('content-type')?.includes('application/json'))return json({ok:false,error:'JSON required'},415);return run(request,true);}

@@ -11,10 +11,10 @@ async function db(request){
  if(!url)throw Error('Database unavailable');
  const sql=neon(url);
  await sql`CREATE TABLE IF NOT EXISTS mayavi_personal_trade_journal (owner text NOT NULL,id uuid NOT NULL,trade_date date NOT NULL,market text NOT NULL,expiry date NOT NULL,strike numeric(12,2) NOT NULL,option_type text NOT NULL,side text NOT NULL,lots integer NOT NULL,lot_size integer NOT NULL,entry numeric(12,2) NOT NULL,exit numeric(12,2),close_premium numeric(12,2),remarks text NOT NULL DEFAULT '',PRIMARY KEY(owner,id))`;
- await sql`ALTER TABLE mayavi_personal_trade_journal ADD COLUMN IF NOT EXISTS reported_pl numeric(16,2)`;
+ await sql`ALTER TABLE mayavi_personal_trade_journal ADD COLUMN IF NOT EXISTS reported_pl numeric(16,2), ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual', ADD COLUMN IF NOT EXISTS exact_exit numeric(16,6)`;
  return {sql,owner:session.username};
 }
-async function list({sql,owner}){return sql`SELECT id::text,trade_date::text AS date,market,expiry::text,strike::text,option_type,side,lots,lot_size,entry::text,exit::text,close_premium::text,reported_pl::text,remarks FROM mayavi_personal_trade_journal WHERE owner=${owner} ORDER BY trade_date DESC,id`;}
+async function list({sql,owner}){return sql`SELECT id::text,trade_date::text AS date,market,expiry::text,strike::text,option_type,side,lots,lot_size,entry::text,exit::text,close_premium::text,reported_pl::text,source,exact_exit::text,remarks FROM mayavi_personal_trade_journal WHERE owner=${owner} AND NOT deleted ORDER BY trade_date DESC,id`;}
 export async function GET(request){try{const ctx=await db(request);if(!ctx)return json({ok:false,error:'Admin access required'},403);return json({ok:true,rows:await list(ctx)});}catch{return json({ok:false,error:'Journal unavailable'},500);}}
 const dateValue=v=>{const s=String(v||'');const d=new Date(s+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==s||s<'2000-01-01')throw Error('Invalid date');return s;};
 const amount=(v,optional=false)=>{if(optional&&(v==null||v===''))return null;if(!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(String(v)))throw Error('Enter valid non-negative prices with up to two decimals');return String(v);};
@@ -33,7 +33,7 @@ export async function POST(request){try{
  entry=calculated.toFixed(2);close=amount(b.close_premium,true);remarks=String(b.remarks||'').slice(0,1000);
  }catch(e){return json({ok:false,error:e.message},400);}
  const {sql,owner}=ctx;
- await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl) VALUES(${owner},${id},${date},${market},${expiry},${strike},${type},${side},${lots},${lotSize},${entry},${exit},${close},${remarks},${reported}) ON CONFLICT(owner,id) DO UPDATE SET trade_date=EXCLUDED.trade_date,market=EXCLUDED.market,expiry=EXCLUDED.expiry,strike=EXCLUDED.strike,option_type=EXCLUDED.option_type,side=EXCLUDED.side,lots=EXCLUDED.lots,lot_size=CASE WHEN mayavi_personal_trade_journal.market=EXCLUDED.market THEN mayavi_personal_trade_journal.lot_size ELSE EXCLUDED.lot_size END,entry=EXCLUDED.entry,exit=EXCLUDED.exit,close_premium=EXCLUDED.close_premium,remarks=EXCLUDED.remarks,reported_pl=EXCLUDED.reported_pl`;
+ await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl) VALUES(${owner},${id},${date},${market},${expiry},${strike},${type},${side},${lots},${lotSize},${entry},${exit},${close},${remarks},${reported}) ON CONFLICT(owner,id) DO UPDATE SET trade_date=EXCLUDED.trade_date,market=EXCLUDED.market,expiry=EXCLUDED.expiry,strike=EXCLUDED.strike,option_type=EXCLUDED.option_type,side=EXCLUDED.side,lots=EXCLUDED.lots,lot_size=CASE WHEN mayavi_personal_trade_journal.market=EXCLUDED.market THEN mayavi_personal_trade_journal.lot_size ELSE EXCLUDED.lot_size END,entry=EXCLUDED.entry,exit=EXCLUDED.exit,close_premium=EXCLUDED.close_premium,remarks=EXCLUDED.remarks,reported_pl=EXCLUDED.reported_pl,exact_exit=NULL WHERE NOT mayavi_personal_trade_journal.deleted`;
  return json({ok:true,rows:await list(ctx)});
  }catch{return json({ok:false,error:'Could not save trade'},500);}}
 
@@ -43,7 +43,7 @@ export async function DELETE(request){
  if(!request.headers.get('content-type')?.includes('application/json'))return json({ok:false,error:'JSON required'},415);
  let id;try{const b=await request.json();id=b?.id;if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))throw Error('Invalid ID');}catch{return json({ok:false,error:'Invalid trade ID'},400);}
  const {sql,owner}=ctx;
- const deleted=await sql`DELETE FROM mayavi_personal_trade_journal WHERE owner=${owner} AND id=${id} RETURNING id`;
+ const deleted=await sql`UPDATE mayavi_personal_trade_journal SET deleted=true WHERE owner=${owner} AND id=${id} AND NOT deleted RETURNING id`;
  if(!deleted.length)return json({ok:false,error:'Trade not found'},404);
  return json({ok:true,rows:await list(ctx)});
  }catch{return json({ok:false,error:'Could not delete trade'},500);}
