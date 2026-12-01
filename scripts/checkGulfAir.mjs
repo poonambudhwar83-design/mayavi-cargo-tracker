@@ -71,4 +71,14 @@ assert.ok(gulfCode.includes('parseGulfAirTrackingPage({...lastDom,officialTracke
   'Accept only exact AWB-verified first-party result rows.');
 assert.ok(gulfCron.includes('readableGulfFailure(cause)'),
   'Scheduled Gulf tracking must preserve the provider error rather than [object Object].');
+const trackCode=readFileSync('app/api/track/route.js','utf8');
+const guestCode=readFileSync('lib/gulfAirTrackingOne.js','utf8');
+const flightCode=readFileSync('lib/flightStatusSnapshot.js','utf8');
+assert.ok(trackCode.indexOf('const official=await trackGulfAir(mawb)')<trackCode.indexOf('const parcels=await trackGulfAirParcels(mawb)'));
+assert.ok(guestCode.includes("res.headers.get('retry-after')"));
+assert.ok(gulfCron.includes('preferActualArrival:true'));
+assert.ok(gulfCron.includes('arrivalIsActual:false,arrivalEstimate:true'));
+assert.ok(gulfCron.includes('backendGulfAircraftActual:aircraftActual'));
+assert.ok(gulfCron.includes('Preserved previously verified aircraft landing'));
+assert.ok(flightCode.includes('x.departureOrigin===origin&&x.departureDestination===destination'));
 console.log('Gulf Air GF 072 CHAMP shipment parsing regression checks passed');

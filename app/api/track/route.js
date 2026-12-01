@@ -512,12 +512,14 @@ function debugText(result={}){
 async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
   if(mawb.startsWith('072-')){
-    // ParcelsApp Track Cargo -> scroll to events/summary; CHAMP retained as fallback.
-    const parcels=await trackGulfAirParcels(mawb);
-    if(parcels.ok)return parcels;
+    // The official Falcon Cargo / CHAMP fallback takes priority over ParcelsApp
+    // when the fast AWB-matched guest source is unavailable.
     const official=await trackGulfAir(mawb);
     if(official.ok)return official;
-    return {ok:false,reason:parcels.reason||official.reason,
+    const parcels=await trackGulfAirParcels(mawb);
+    if(parcels.ok)return parcels;
+    const sourceFailures=[...(official.debug?.sourceErrors||[official.reason]),parcels.reason].filter(Boolean);
+    return {ok:false,reason:sourceFailures.join(' | ').slice(0,450)||'No verified Gulf cargo data',
       officialTracker:parcels.officialTracker||official.officialTracker,
       manualHint:parcels.manualHint||official.manualHint,
       debug:{stage:'GULF_AIR_PARCELS_AND_CHAMP_FAILED',parcels:parcels.debug||{},champ:official.debug||{}}};

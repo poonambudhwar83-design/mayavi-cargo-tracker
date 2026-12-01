@@ -61,10 +61,13 @@ function arrivalPatch(input,flight,now=new Date()){
   if(elapsed<=0&&day===input.date){arr=convert(nextDay(day),time,input.destination,az);if(!arr)return null;elapsed=istMs(arr.date,arr.time)-istMs(dep.date,dep.time);}
   if(elapsed<20*60000||elapsed>20*3600000)return null;
   const source=String(flight.arrivalTimeSource||flight.source||'Dated flight schedule').slice(0,180);
+  const aircraftActual=flight.arrivalIsActual===true;
+  const flightKey=input.flightNo+'|'+input.date+'|'+input.origin+'|'+input.destination;
   return {arrivalDate:arr.date,arrivalTime:arr.time,arrivalTimeZone:'IST',arrivalIsActual:false,arrivalEstimate:true,arrivalVerifiedAbsent:false,
     scheduledArrivalDate:arr.date,scheduledArrivalTime:arr.time,scheduledArrivalTimeZone:'IST',
-    arrivalTimeSource:input.flightNo+' '+source+'; aircraft timing only, cargo arrival/loading unconfirmed',
-    arrivalSource:'Dated aircraft ETA; not cargo RCF',backendGulfEtaVerifiedAt:now.toISOString(),backendGulfEtaFlight:input.flightNo+'|'+input.date+'|'+input.origin+'|'+input.destination,
+    arrivalTimeSource:input.flightNo+' '+source+'; '+(aircraftActual?'actual aircraft landing only':'aircraft ETA only')+', cargo arrival/loading unconfirmed',
+    arrivalSource:aircraftActual?'Verified aircraft landing; not cargo RCF':'Dated aircraft ETA; not cargo RCF',
+    backendGulfAircraftActual:aircraftActual,backendGulfEtaVerifiedAt:now.toISOString(),backendGulfEtaFlight:flightKey,
     backendGulfEtaError:''};
 }
 async function refreshGulfEta(sql){
@@ -76,9 +79,10 @@ async function refreshGulfEta(sql){
   const input=gulfEtaInput(row.data,now);
   let patch=null,error='';
   try{
-    const flight=await trackFlightScheduleFast(input);
+    const flight=await trackFlightScheduleFast({...input,preferActualArrival:true});
     patch=arrivalPatch(input,flight,now);
-    if(!patch)error='No verified dated final-leg aircraft schedule';
+    if(patch&&row.data.backendGulfAircraftActual===true&&row.data.backendGulfEtaFlight===patch.backendGulfEtaFlight&&!patch.backendGulfAircraftActual){patch=null;error='Preserved previously verified aircraft landing; current source only offers schedule';}
+    if(!patch&&!error)error='No verified dated final-leg aircraft schedule';
   }catch(e){error='Flight schedule lookup unavailable';}
   const changes={backendGulfEtaAttemptAt:now.toISOString(),backendGulfEtaError:error,...(patch||{})};
   const saved=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(changes)}::jsonb,version=version+1,updated_at=now() WHERE awb=${row.awb} AND version=${row.version} AND COALESCE(data->>'arrivalIsActual','false')<>'true' RETURNING awb`;
