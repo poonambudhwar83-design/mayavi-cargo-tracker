@@ -41,7 +41,8 @@ async function high(r,date,closed){
  candles.set(t,Math.max(Number(c[2]),candles.get(t)??0));
  }
  if(!candles.size)return null;
- const result={high:Number(Math.max(...candles.values()).toFixed(2)),complete:closed&&candles.size===75};
+ const max=Math.max(...candles.values()),times=[...candles.entries()].filter(([,h])=>h===max).map(([t])=>t).sort((a,b)=>a-b);
+ const result={high:Number(max.toFixed(2)),high_time:new Date(times[0]).toISOString(),high_interval_minutes:5,high_ties:times.length,complete:closed&&candles.size===75};
  if(result.complete){if(cache.size>=1000)cache.clear();cache.set(ck,result);}
  return result;
 }
