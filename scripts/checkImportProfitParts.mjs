@@ -9,6 +9,15 @@ const normal={weight:'500',bags:'20',arrivalDate:'2026-10-20',customsCleared:tru
 assert.equal(mk('15712345678',normal).length,1);
 assert.equal(mk('15712345678',{...normal,arrivalDate:'2026-09-20'}).length,0);
 assert.equal(mk('15712345678',{...normal,customsCleared:false,arrivalDate:''}).length,1);
+// Arrival month must win over pending customs clearance, including across year boundaries.
+const novActive={...normal,arrivalDate:'2026-11-01',customsCleared:false};
+assert.equal(selectImportProfitRows(novActive,'15712345678','2026-12','2026-12').length,0);
+assert.equal(selectImportProfitRows(novActive,'15712345678','2026-11','2026-12').length,1);
+assert.equal(selectImportProfitRows({...novActive,arrivalDate:''},'15712345678','2026-12','2026-12').length,1);
+assert.equal(selectImportProfitRows({...novActive,arrivalDate:''},'15712345678','2026-11','2026-12').length,0);
+assert.equal(selectImportProfitRows({...novActive,arrivalDate:'2026-12-01'},'15712345678','2026-12','2026-12').length,1);
+assert.equal(selectImportProfitRows({...novActive,arrivalDate:'2026-11-01',customsCleared:true,customsClearedAt:'2026-12-01T04:00:00Z'},'15712345678','2026-12','2026-12').length,0);
+assert.equal(selectImportProfitRows({...novActive,arrivalDate:'',customsCleared:true,customsClearedAt:'2026-11-30T04:00:00Z'},'15712345678','2026-11','2026-12').length,1);
 const emirates={weight:'1860',bags:'72',partLoad:true,isPartLoad:true,arrivalDate:'2026-10-08',
   partShipments:[
     {partKey:'EK-1',pieces:5,weight:'129.17',arrivalDate:'2026-10-08',arrivalIsActual:true,customsCleared:true},
@@ -31,6 +40,13 @@ assert.equal(mk('17666588771',{...emirates,partShipments:[
   {...emirates.partShipments[0],arrivalDate:'2026-09-30'},
   emirates.partShipments[1]
 ]}).length,1);
+const acrossMonths={...emirates,partShipments:[
+  {...emirates.partShipments[0],arrivalDate:'2026-11-01',customsCleared:false},
+  {...emirates.partShipments[1],arrivalDate:'2026-12-01',customsCleared:false}
+]};
+assert.equal(selectImportProfitRows(acrossMonths,'17666588771','2026-12','2026-12')[0].arrivalDate,'2026-12-01');
+assert.equal(selectImportProfitRows(acrossMonths,'17666588771','2026-12','2026-12').length,1);
+assert.equal(selectImportProfitRows(acrossMonths,'17666588771','2026-11','2026-12')[0].arrivalDate,'2026-11-01');
 const sal={weight:'1147/2565',bags:'49/99',partLoad:true,isPartLoad:true,
   totalPieces:99,arrivedPieces:49,status:'IN TRANSIT',partShipments:[
     {partKey:'SV760|2026-10-24|49|1147',pieces:49,weight:1147,arrivalDate:'2026-10-24',arrivalIsActual:true,customsCleared:true},
