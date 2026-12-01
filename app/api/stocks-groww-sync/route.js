@@ -1,5 +1,6 @@
 import {neon} from '@neondatabase/serverless';
 import {createHash} from 'node:crypto';
+import {accessToken,invalidateToken} from '../../../lib/personalGrowwAuth.js';
 import {readSession} from '../../../lib/mayaviAuth.js';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -7,21 +8,9 @@ export const maxDuration=60;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const sizes={NIFTY:65,BANKNIFTY:30,SENSEX:20};
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
-let token=null,until=0,job=null;
-async function accessToken(){
- if(token&&Date.now()<until)return token;
- if(job)return job;
- job=(async()=>{const key=process.env.GROWW_API_KEY,secret=process.env.GROWW_API_SECRET;if(!key||!secret)throw Error('Groww API is not configured');
- const timestamp=String(Math.floor(Date.now()/1000)),checksum=createHash('sha256').update(secret+timestamp).digest('hex');
- const r=await fetch('https://api.groww.in/v1/token/api/access',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({key_type:'approval',checksum,timestamp}),cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(!r.ok)throw Error('Groww authentication HTTP '+r.status+' — check daily approval');
- const b=await r.json();if(!b.token||b.isActive===false)throw Error('Groww approval pending');
- token=b.token;const raw=String(b.expiry||'').replace(' ','T'),expiry=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(raw)?raw:raw+'+05:30');until=Number.isFinite(expiry)&&expiry>Date.now()+30000?Math.min(expiry-30000,Date.now()+21600000):Date.now()+300000;return token;
- })().finally(()=>{job=null});return job;
-}
 async function get(path,params){const url=new URL('https://api.groww.in'+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
- const r=await fetch(url,{headers:{Authorization:'Bearer '+await accessToken(),Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(r.status===401){token=null;until=0;}if(!r.ok)throw Error('Groww order history HTTP '+r.status);
+ const auth=await accessToken();const r=await fetch(url,{headers:{Authorization:'Bearer '+auth,Accept:'application/json','X-API-VERSION':'1.0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+ if(r.status===401)await invalidateToken(auth);if(!r.ok)throw Error('Groww order history HTTP '+r.status);
  const b=await r.json();if(b.status!=='SUCCESS')throw Error('Groww did not return successful order history');return b.payload;
 }
 const split=s=>(s.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)||[]).filter((v,i,a)=>v!==''||i<a.length-1).map(v=>v.replace(/,$/,'').replace(/^"|"$/g,'').replace(/""/g,'"').trim());
