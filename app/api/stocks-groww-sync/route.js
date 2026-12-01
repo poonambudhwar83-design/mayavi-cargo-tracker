@@ -39,16 +39,16 @@ function stableId(key){const h=createHash('sha256').update(key).digest('hex').sl
 function cycles(fills,lot){
  const sorted=[...fills].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
  if(sorted.some((f,i)=>i>0&&f.time===sorted[i-1].time&&f.side!==sorted[i-1].side))throw Error('Ambiguous execution order');
- let net=0,opened=0,closed=0,inValue=0,outValue=0,ids=[],out=[],start=null;
+ let net=0,opened=0,closed=0,inValue=0,outValue=0,entryTimeValue=0,ids=[],out=[],start=null;
  for(const f of sorted){
  let left=f.quantity;
  const sign=f.side==='BUY'?1:-1;
  while(left>0){
- if(net===0){start=f.time;opened=closed=inValue=outValue=0;ids=[];}
- if(net===0||Math.sign(net)===sign){net+=sign*left;opened+=left;inValue+=left*f.price;ids.push(f.id+':open:'+left);left=0;}
+ if(net===0){start=f.time;opened=closed=inValue=outValue=entryTimeValue=0;ids=[];}
+ if(net===0||Math.sign(net)===sign){net+=sign*left;opened+=left;inValue+=left*f.price;entryTimeValue+=left*(f.time-start);ids.push(f.id+':open:'+left);left=0;}
  else{const q=Math.min(Math.abs(net),left),side=net>0?'BUY':'SELL';net+=sign*q;left-=q;closed+=q;outValue+=q*f.price;ids.push(f.id+':close:'+q);
  if(net===0){if(opened!==closed||opened%lot!==0)throw Error('Quantity does not match exchange lot size');
- out.push({side,lots:String(opened/lot),entry:inValue/opened,exit:outValue/closed,pl:(outValue-inValue)*(side==='BUY'?1:-1),ids:[...ids],start,end:f.time});}}
+ out.push({side,lots:String(opened/lot),entry:inValue/opened,exit:outValue/closed,pl:(outValue-inValue)*(side==='BUY'?1:-1),ids:[...ids],start,avgEntryTime:Math.round(start+entryTimeValue/opened),end:f.time});}}
  }
  }return {out,net};
 }
@@ -128,7 +128,7 @@ async function run(request,write){
  summary.state='Reconciled';summary.cycles=result.out.length;
  const close=contractClose;
  for(const c of result.out){const id=stableId('groww-fills|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product+'|'+c.ids.join('|'));
- pairs.push({...meta,id,date,side:c.side,lots:c.lots,entry:c.entry,exit:c.exit.toFixed(6),reported_pl:c.pl.toFixed(2),close_premium:close,remarks:'Groww verified fills; '+new Date(c.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+'–'+new Date(c.end).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+(close?'; final 5-min candle close':' ; close pending')});}
+ pairs.push({...meta,id,date,side:c.side,lots:c.lots,entry:c.entry,exit:c.exit.toFixed(6),reported_pl:c.pl.toFixed(2),avg_entry_time:new Date(c.avgEntryTime).toISOString(),close_premium:close,remarks:'Groww verified fills; '+new Date(c.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+'–'+new Date(c.end).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+(close?'; final 5-min candle close':' ; close pending')});}
  }catch(e){summary.state=e.message;unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);const agg=meta&&group.every(o=>['BUY','SELL'].includes(o.side)&&Number.isInteger(o.quantity)&&o.quantity>0)?verifiedAggregate(buy,sell,broker,meta.lot_size):null;if(agg){summary.state='Broker contract total reconciled; execution sequence pending';const close=contractClose;aggregates.push({...meta,id:stableId('groww-summary|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product),date,side:'BUY',lots:agg.lots,entry:agg.entry,exit:agg.exit.toFixed(6),reported_pl:agg.pl.toFixed(2),close_premium:close,source:'groww_summary',remarks:'Broker reconciled contract total — average buy/sell, not an individual trade or confirmed entry/exit sequence. Missed-profit comparison disabled.'});}}
  }
  let imported=0,skipped=0;
@@ -136,10 +136,11 @@ async function run(request,write){
  const url=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED;
  if(!url)throw Error('Database unavailable');const sql=neon(url),owner=session.username;
  await sql`CREATE TABLE IF NOT EXISTS mayavi_personal_trade_journal (owner text NOT NULL,id uuid NOT NULL,trade_date date NOT NULL,market text NOT NULL,expiry date NOT NULL,strike numeric(12,2) NOT NULL,option_type text NOT NULL,side text NOT NULL,lots integer NOT NULL,lot_size integer NOT NULL,entry numeric(12,2) NOT NULL,exit numeric(12,2),close_premium numeric(12,2),remarks text NOT NULL DEFAULT '',PRIMARY KEY(owner,id))`;
- await sql`ALTER TABLE mayavi_personal_trade_journal ADD COLUMN IF NOT EXISTS reported_pl numeric(16,2), ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual', ADD COLUMN IF NOT EXISTS exact_exit numeric(16,6)`;
+ await sql`ALTER TABLE mayavi_personal_trade_journal ADD COLUMN IF NOT EXISTS reported_pl numeric(16,2), ADD COLUMN IF NOT EXISTS deleted boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual', ADD COLUMN IF NOT EXISTS exact_exit numeric(16,6), ADD COLUMN IF NOT EXISTS avg_entry_time timestamptz`;
  for(const p of [...pairs,...aggregates]){
- const inserted=await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl,source,exact_exit)
- SELECT ${owner},${p.id}::uuid,${p.date}::date,${p.market},${p.expiry}::date,${p.strike},${p.option_type},${p.side},${p.lots}::integer,${p.lot_size},${p.entry.toFixed(2)},${Number(p.exit).toFixed(2)},${p.close_premium||null},${p.remarks},${p.reported_pl},${p.source||'groww'},${p.exit}
+ if(p.avg_entry_time){await sql`UPDATE mayavi_personal_trade_journal SET avg_entry_time=${p.avg_entry_time}::timestamptz WHERE owner=${owner} AND id=${p.id}::uuid AND NOT deleted AND source='groww' AND trade_date=${p.date}::date AND market=${p.market} AND expiry=${p.expiry}::date AND strike=${p.strike} AND option_type=${p.option_type} AND side=${p.side} AND lots=${p.lots}::integer AND reported_pl=${p.reported_pl}::numeric`;}
+ const inserted=await sql`INSERT INTO mayavi_personal_trade_journal(owner,id,trade_date,market,expiry,strike,option_type,side,lots,lot_size,entry,exit,close_premium,remarks,reported_pl,source,exact_exit,avg_entry_time)
+ SELECT ${owner},${p.id}::uuid,${p.date}::date,${p.market},${p.expiry}::date,${p.strike},${p.option_type},${p.side},${p.lots}::integer,${p.lot_size},${p.entry.toFixed(2)},${Number(p.exit).toFixed(2)},${p.close_premium||null},${p.remarks},${p.reported_pl},${p.source||'groww'},${p.exit},${p.avg_entry_time||null}::timestamptz
  WHERE NOT EXISTS(SELECT 1 FROM mayavi_personal_trade_journal WHERE owner=${owner} AND trade_date=${p.date}::date AND market=${p.market} AND expiry=${p.expiry}::date AND strike=${p.strike} AND option_type=${p.option_type} AND ((source='manual' AND NOT deleted) OR source='groww_summary' OR (${p.source==='groww_summary'} AND source='groww')))
  ON CONFLICT(owner,id) DO NOTHING RETURNING id`;
  if(inserted.length)imported++;else skipped++;
