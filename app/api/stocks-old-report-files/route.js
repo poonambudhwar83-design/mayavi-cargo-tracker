@@ -15,10 +15,11 @@ async function context(request){
  await sql`CREATE TABLE IF NOT EXISTS mayavi_old_report_sources(owner text NOT NULL,kind text NOT NULL,file_hash text NOT NULL,filename text NOT NULL,content jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner,kind,file_hash))`;
  return {sql,owner:user.username};
 }
-async function list({sql,owner},kind){return sql`SELECT file_hash,filename,created_at::text,content->>'format' AS format,content->>'count' AS count FROM mayavi_old_report_sources WHERE owner=${owner} AND kind=${kind} ORDER BY created_at DESC`;}
+async function list({sql,owner},kind){return sql`SELECT file_hash,filename,created_at::text,format,count FROM (SELECT DISTINCT ON (md5((content->'sheets')::text)) file_hash,filename,created_at,content->>'format' AS format,content->>'count' AS count FROM mayavi_old_report_sources WHERE owner=${owner} AND kind=${kind} ORDER BY md5((content->'sheets')::text),created_at DESC) dedup ORDER BY created_at DESC`;}
+function refreshed(kind,content){return kind==='balance'&&['xlsx','csv'].includes(content.format)?{...content,...balanceDraft(content.sheets||[])}:content;}
 export async function GET(request){
  try{const ctx=await context(request);if(!ctx)return reply({ok:false,error:'Admin login required'},403);const u=new URL(request.url),kind=u.searchParams.get('kind');if(!kinds.includes(kind))return reply({ok:false,error:'Invalid report category'},400);
- const hash=u.searchParams.get('hash');if(hash){const r=(await ctx.sql`SELECT filename,content FROM mayavi_old_report_sources WHERE owner=${ctx.owner} AND kind=${kind} AND file_hash=${hash}`)[0];return r?reply({ok:true,...r.content,filename:r.filename,hash}):reply({ok:false,error:'Report not found'},404);}
+ const hash=u.searchParams.get('hash');if(hash){const r=(await ctx.sql`SELECT filename,content FROM mayavi_old_report_sources WHERE owner=${ctx.owner} AND kind=${kind} AND file_hash=${hash}`)[0];return r?reply({ok:true,...refreshed(kind,r.content),filename:r.filename,hash}):reply({ok:false,error:'Report not found'},404);}
  return reply({ok:true,files:await list(ctx,kind)});
  }catch{return reply({ok:false,error:'Report list unavailable'},500);}
 }
@@ -32,7 +33,7 @@ export async function POST(request){
  const bytes=Buffer.from(await f.arrayBuffer()),hash=createHash('sha256').update(bytes).digest('hex');
  const {sql,owner}=ctx;
  const existing=(await sql`SELECT filename,content FROM mayavi_old_report_sources WHERE owner=${owner} AND kind=${kind} AND file_hash=${hash}`)[0];
- if(existing)return reply({ok:true,...existing.content,filename:existing.filename,hash,duplicate:true,files:await list(ctx,kind)});
+ if(existing)return reply({ok:true,...refreshed(kind,existing.content),filename:existing.filename,hash,duplicate:true,files:await list(ctx,kind)});
  let sheets=[],pages=[],draft={rows:[],issues:[]},count=0;
  if(ext==='xlsx'){
  const Excel=(await import('exceljs')).default,wb=new Excel.Workbook();
