@@ -1,6 +1,7 @@
 module.exports = {
-  serverExternalPackages: ['@sparticuz/chromium','puppeteer-core','tesseract.js','tesseract.js-core','wasm-feature-detect','bmp-js'],
+  serverExternalPackages: ['@sparticuz/chromium','puppeteer-core','tesseract.js','tesseract.js-core','wasm-feature-detect','bmp-js','pdfjs-dist'],
   outputFileTracingIncludes: {
+    '/api/stocks-old-report-files': ['./node_modules/pdfjs-dist/legacy/build/**/*','./node_modules/pdfjs-dist/standard_fonts/**/*','./node_modules/pdfjs-dist/cmaps/**/*'],
     '/api/branch-loads/jepo-live': ['./node_modules/@sparticuz/chromium/bin/**/*'],
     '/api/cron/jepo-branches': ['./node_modules/@sparticuz/chromium/bin/**/*'],
     '/api/klm-live': [
