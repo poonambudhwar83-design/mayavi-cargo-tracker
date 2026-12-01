@@ -34,7 +34,7 @@ async function instruments(wanted){const r=await fetch('https://growwapi-assets.
  if(Object.hasOwn(sizes,market)&&['CE','PE'].includes(option_type)&&/^\d{4}-\d{2}-\d{2}$/.test(expiry)&&strike>0&&lot_size===sizes[market])map.set(key,{market,expiry,option_type,strike,lot_size,groww_symbol:v('groww_symbol')});
  }return map;
 }
-function timestamp(v){if(typeof v!=='string'||!v)return null;const s=v.replace(' ','T');const t=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(s)?s:s+'+05:30');return Number.isFinite(t)?t:null;}
+function timestamp(v){if(typeof v==='number'||(typeof v==='string'&&/^\d{10,13}$/.test(v))){const n=Number(v);return Number.isFinite(n)&&n>=1e9?n<1e12?n*1000:n:null;}if(typeof v!=='string'||!v)return null;const s=v.replace(' ','T');const t=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(s)?s:s+'+05:30');return Number.isFinite(t)?t:null;}
 function stableId(key){const h=createHash('sha256').update(key).digest('hex').slice(0,32);return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
 function cycles(fills,lot){
  const sorted=[...fills].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
@@ -55,9 +55,21 @@ function cycles(fills,lot){
 async function fillsFor(o,date){
  const all=new Map();let done=false;
  for(let page=0;page<10;page++){const p=await get('/v1/order/trades/'+encodeURIComponent(o.id),{segment:'FNO',page,page_size:50});if(!Array.isArray(p?.trade_list))throw Error('Fill list missing');
- for(const x of p.trade_list){const id=String(x.groww_trade_id||x.exchange_trade_id||''),time=timestamp(x.trade_date_time),quantity=Number(x.quantity),price=x.price==null?NaN:Number(x.price);
- if(!id||String(x.groww_order_id)!==o.id||String(x.trading_symbol)!==o.symbol||String(x.exchange)!==o.exchange||String(x.product)!==o.product||String(x.transaction_type)!==o.side||x.trade_status!=='COMPLETED'||!time||new Date(time).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})!==date||!Number.isInteger(quantity)||quantity<=0||!Number.isFinite(price)||price<0)throw Error('Unverified execution');
- all.set(id,{id,time,quantity,price,side:o.side});}
+ for(const x of p.trade_list){
+ const id=String(x.groww_trade_id||x.exchange_trade_id||''),time=timestamp(x.trade_date_time),quantity=Number(x.quantity),price=x.price==null?NaN:Number(x.price);
+ const norm=v=>String(v??'').trim().toUpperCase();
+ const failures=[];
+ if(!id)failures.push('missing execution ID');
+ for(const [key,expected] of [['groww_order_id',o.id],['trading_symbol',o.symbol],['exchange',o.exchange],['product',o.product],['transaction_type',o.side]])if(norm(x[key])!==norm(expected))failures.push(key+' mismatch');
+ const status=norm(x.trade_status);
+ if(!['COMPLETED','EXECUTED'].includes(status))failures.push('unexpected execution status '+status.replace(/[^A-Z0-9 _-]/g,'').slice(0,30));
+ if(!time)failures.push('missing or invalid execution time');else if(new Date(time).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})!==date)failures.push('execution date mismatch');
+ if(!Number.isInteger(quantity)||quantity<=0)failures.push('invalid execution quantity');
+ if(!Number.isFinite(price)||price<0)failures.push('invalid execution price');
+ if(failures.length)throw Error('Execution verification: '+failures.join(', '));
+ const fill={id,time,quantity,price,side:o.side};
+ if(all.has(fill.id)&&JSON.stringify(all.get(fill.id))!==JSON.stringify(fill))throw Error('Conflicting duplicate fill');
+ all.set(fill.id,fill);}
  if(p.trade_list.length<50){done=true;break;}}
  const rows=[...all.values()];if(!done||rows.reduce((s,f)=>s+f.quantity,0)!==o.quantity)throw Error('Fill quantity mismatch');return rows;
 }
@@ -78,10 +90,15 @@ async function run(request,write){
  const warnings=[];if(!complete)warnings.push('Order list page limit reached; preview is incomplete and import is disabled.');
  let master=new Map();try{if(orders.length)master=await instruments(new Set(orders.map(o=>o.exchange+'|'+o.symbol)));}catch{warnings.push('Instrument master unavailable; orders are visible but automatic pairing is unavailable.');}
  const groups=new Map();for(const o of orders){const k=o.exchange+'|'+o.symbol+'|'+o.product;const a=groups.get(k)||[];a.push(o);groups.set(k,a);}
- const pairs=[],unmatched=[];
+ const pairs=[],unmatched=[],summaries=[];
  let positions=[];try{const p=await get('/v1/positions/user',{segment:'FNO'});if(!Array.isArray(p?.positions))throw Error('Missing positions');positions=p.positions;}catch{warnings.push('Positions reconciliation unavailable; automatic import blocked.');}
  if(complete)for(const group of groups.values()){
  const a=group[0],meta=master.get(a.exchange+'|'+a.symbol);
+ const agg=side=>{const list=group.filter(o=>o.side===side),qty=list.reduce((s,o)=>s+o.quantity,0);const avg=qty>0&&list.every(o=>o.price!=null&&Number.isFinite(o.price)&&o.price>=0)?list.reduce((s,o)=>s+o.quantity*o.price,0)/qty:null;return {qty,avg,orders:list.length};};
+ const buy=agg('BUY'),sell=agg('SELL'),matchedPosition=positions.filter(p=>p.trading_symbol===a.symbol&&p.exchange===a.exchange&&p.product===a.product);
+ const broker=matchedPosition.length===1?matchedPosition[0]:null;
+ const summary={symbol:a.symbol,exchange:a.exchange,product:a.product,market:meta?.market??null,lotSize:meta?.lot_size??null,buy,sell,brokerPnl:broker?.realised_pnl!=null&&Number.isFinite(Number(broker.realised_pnl))?Number(broker.realised_pnl):null,net:broker?.quantity!=null&&Number.isFinite(Number(broker.quantity))?Number(broker.quantity):null,state:'Pending verification',cycles:0};
+ summaries.push(summary);
  try{
  if(!meta||!a.product||group.some(o=>!['BUY','SELL'].includes(o.side)||!Number.isInteger(o.quantity)))throw Error('Unsupported or unresolved contract');
  const matched=positions.filter(p=>p.trading_symbol===a.symbol&&p.exchange===a.exchange&&p.product===a.product);
@@ -95,10 +112,11 @@ async function run(request,write){
  if(result.net!==0||p.quantity==null||Number(p.quantity)!==0)throw Error('Open quantity: review after closing');
  const sum=result.out.reduce((s,c)=>s+c.pl,0);
  if(p.realised_pnl==null||!Number.isFinite(Number(p.realised_pnl))||Math.abs(sum-Number(p.realised_pnl))>0.05)throw Error('Calculated P&L differs from broker');
+ summary.state='Reconciled';summary.cycles=result.out.length;
  const close=await closing(meta,date,a.exchange);
  for(const c of result.out){const id=stableId('groww-fills|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product+'|'+c.ids.join('|'));
  pairs.push({...meta,id,date,side:c.side,lots:c.lots,entry:c.entry,exit:c.exit.toFixed(6),reported_pl:c.pl.toFixed(2),close_premium:close,remarks:'Groww verified fills; '+new Date(c.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+'–'+new Date(c.end).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+(close?'; final 5-min candle close':' ; close pending')});}
- }catch(e){unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);}
+ }catch(e){summary.state=e.message;unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);}
  }
  let imported=0,skipped=0;
  if(write&&pairs.length){
@@ -114,7 +132,7 @@ async function run(request,write){
  if(inserted.length)imported++;else skipped++;
  }
  }
- return json({ok:true,date,orders,pairs,unmatched,complete,warnings,imported,skipped});
+ return json({ok:true,date,orders,pairs,unmatched,complete,warnings,imported,skipped,summaries});
  }catch(e){return json({ok:false,error:String(e.message||'Groww sync failed')},502);}
 }
 
