@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import OldEquityExcel from './OldEquityExcel.js';
 import {categories,totals,validateRow,duplicateStatus} from '../lib/oldGrowwStatement.mjs';
 const endpoint='/api/stocks-old-statement';
 const money=v=>v==null?'Pending':(Number(v)/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
@@ -35,7 +36,8 @@ export default function OldGrowwStatement(){
  const years=[...new Set(rows.map(r=>r.date.slice(0,4)))].sort().reverse(),t=totals(selected);
  const th={padding:8,textAlign:'left',background:'#e2e8f0'},td={padding:8,borderBottom:'1px solid #cbd5e1'};
  return <main style={{padding:16,color:'#172554',background:'#f8fafc'}}>
- <h2>Old P&amp;L — Groww Statement Import</h2><p>Separate historical cash and trading statement ledger. Upload clear screenshots of unlocked statement pages. No PDF password required. Original manual Old P&amp;L entries are retained separately and are not added to this statement total.</p>
+ <h2>Old P&amp;L — Groww Statement Import</h2>
+ <OldEquityExcel/><p>Separate historical cash and trading statement ledger. Upload clear screenshots of unlocked statement pages. No PDF password required. Original manual Old P&amp;L entries are retained separately and are not added to this statement total.</p>
  <section style={{padding:12,border:'1px solid #cbd5e1',background:'#fff',borderRadius:8}}><label>Choose statement screenshots (JPG / PNG / WebP)<input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e=>setFiles(Array.from(e.target.files||[]))} style={{display:'block',margin:'8px 0'}}/></label><button style={button} disabled={busy||!files.length} onClick={scan}>{busy?'Working…':'Extract screenshot details'}</button>
  <details><summary>Extracted text / paste statement text</summary><textarea rows={8} value={source} onChange={e=>setSource(e.target.value)} style={{...input,width:'100%',boxSizing:'border-box'}}/><button style={button} disabled={busy||!source.trim()} onClick={parse}>Parse text into draft</button></details>
  <p style={{fontSize:12}}>Repeat screenshots are recognized by file fingerprint. Identical transactions are skipped; similar entries need separate review. Screenshot recognition is a draft, not verified accounting. Check debit, credit and balance against the printed column headings. Original screenshots are processed in memory, not retained by this feature.</p></section>
