@@ -16,7 +16,7 @@ async function db(request){
  return {sql,owner:user.username};
 }
 async function list({sql,owner}){return sql`SELECT file_hash,filename,period_start::text,period_end::text,report_charges::text,details,totals FROM mayavi_old_equity_reports WHERE owner=${owner} ORDER BY period_start DESC`;}
-export async function GET(request){try{const ctx=await db(request);if(!ctx)return respond({ok:false,error:'Admin login required'},403);return respond({ok:true,reports:await list(ctx)});}catch{return respond({ok:false,error:'Equity report unavailable'},500);}}
+export async function GET(request){try{const ctx=await db(request);if(!ctx)return respond({ok:false,error:'Admin login required'},403);const hash=new URL(request.url).searchParams.get('draft');if(hash){const row=(await ctx.sql`SELECT filename,details FROM mayavi_old_equity_drafts WHERE owner=${ctx.owner} AND file_hash=${hash}`)[0];if(!row)return respond({ok:false,error:'Draft not found'},404);return respond({ok:true,hash,filename:row.filename,...row.details});}const drafts=await ctx.sql`SELECT file_hash,filename FROM mayavi_old_equity_drafts WHERE owner=${ctx.owner} ORDER BY filename`;const reports=await list(ctx);return respond({ok:true,reports,drafts:drafts.filter(d=>!reports.some(r=>r.file_hash===d.file_hash))});}catch{return respond({ok:false,error:'Equity report unavailable'},500);}}
 export async function POST(request){
  try{
  const ctx=await db(request);if(!ctx)return respond({ok:false,error:'Admin login required'},403);
