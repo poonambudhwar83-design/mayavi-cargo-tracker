@@ -19,7 +19,15 @@ const color=v=>v==null?'#64748b':v<0?'#b91c1c':v>0?'#15803d':'#172554';
 export default function OldEquityExcel({segment='equity'}){
  const fno=segment==='fno',title=fno?'F&O P&L':'Stocks P&L',endpoint=fno?'/api/stocks-old-fno-excel':'/api/stocks-old-equity-excel';
  const [files,setFiles]=useState([null,null]),[activeSlot,setActiveSlot]=useState(null),[draft,setDraft]=useState(null),[sheets,setSheets]=useState([]),[start,setStart]=useState(''),[end,setEnd]=useState(''),[charges,setCharges]=useState(''),[reviewed,setReviewed]=useState(false),[reports,setReports]=useState([]),[pending,setPending]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[period,setPeriod]=useState('all');
- useEffect(()=>{fetch(endpoint,{cache:'no-store'}).then(readResponse).then(d=>{if(!d.ok)throw Error(d.error);setReports(d.reports);setPending(d.drafts||[]);}).catch(e=>setError(e.message));},[]);
+ useEffect(()=>{
+ let active=true,inflight=false;
+ async function refreshReports(){if(inflight)return;inflight=true;try{const d=await fetch(endpoint,{cache:'no-store'}).then(readResponse);if(!active)return;setReports(d.reports);setPending(d.drafts||[]);setDraft(current=>current&&d.reports.some(r=>r.file_hash===current.hash)?null:current);}catch(e){if(active)setError(e.message);}finally{inflight=false;}}
+ refreshReports();
+ const onFocus=()=>{if(document.visibilityState==='visible')refreshReports();};
+ window.addEventListener('focus',onFocus);document.addEventListener('visibilitychange',onFocus);
+ const timer=setInterval(onFocus,30000);
+ return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onFocus);};
+ },[endpoint]);
  function openDraft(d){
  setDraft(d);setReviewed(false);setCharges('');
  const clean=d.sheets.filter(s=>!s.issues.length&&s.rows.length);
