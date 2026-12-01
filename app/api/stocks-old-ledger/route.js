@@ -19,10 +19,15 @@ export async function GET(request){
  try{const ctx=await db(request);if(!ctx)return json({ok:false,error:'Admin access required'},403);return json({ok:true,rows:await list(ctx)});}catch{return json({ok:false,error:'Ledger unavailable'},500);}
 }
 const money=(v,optional=false)=>{
- if(optional&&(v===null||v===undefined||v===''))return null;
+ if(v==null||String(v).trim()===''){if(optional)return null;throw Error('Enter opening balance (zero is allowed)');}
  if(typeof v!=='string'&&typeof v!=='number')throw Error('Invalid amount');
- if(!/^(?:0|[1-9]\d{0,10})(?:\.\d{1,2})?$/.test(String(v)))throw Error('Use non-negative amounts with up to two decimals');
- return String(v);
+ let raw=String(v).trim();
+ if(!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw))throw Error('Enter a non-negative amount with up to two decimal places');
+ if(raw.startsWith('.'))raw='0'+raw;
+ let [whole,fraction='']=raw.split('.');
+ whole=whole.replace(/^0+(?=\d)/,'');
+ if(whole.length>11)throw Error('Amount exceeds the allowed balance limit');
+ return whole+'.'+fraction.padEnd(2,'0');
 };
 export async function POST(request){
  try{
