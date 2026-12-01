@@ -109,8 +109,9 @@ async function run(request,write){
  const agg=side=>{const list=group.filter(o=>o.side===side),qty=list.reduce((s,o)=>s+o.quantity,0);const avg=qty>0&&list.every(o=>o.price!=null&&Number.isFinite(o.price)&&o.price>=0)?list.reduce((s,o)=>s+o.quantity*o.price,0)/qty:null;return {qty,avg,orders:list.length};};
  const buy=agg('BUY'),sell=agg('SELL'),matchedPosition=positions.filter(p=>p.trading_symbol===a.symbol&&p.exchange===a.exchange&&p.product===a.product);
  const broker=matchedPosition.length===1?matchedPosition[0]:null;
- const summary={symbol:a.symbol,exchange:a.exchange,product:a.product,market:meta?.market??null,lotSize:meta?.lot_size??null,buy,sell,brokerPnl:broker?.realised_pnl!=null&&Number.isFinite(Number(broker.realised_pnl))?Number(broker.realised_pnl):null,net:broker?.quantity!=null&&Number.isFinite(Number(broker.quantity))?Number(broker.quantity):null,state:'Pending verification',cycles:0};
+ const summary={expiry:meta?.expiry??null,strike:meta?.strike??null,optionType:meta?.option_type??null,closePremium:null,symbol:a.symbol,exchange:a.exchange,product:a.product,market:meta?.market??null,lotSize:meta?.lot_size??null,buy,sell,brokerPnl:broker?.realised_pnl!=null&&Number.isFinite(Number(broker.realised_pnl))?Number(broker.realised_pnl):null,net:broker?.quantity!=null&&Number.isFinite(Number(broker.quantity))?Number(broker.quantity):null,state:'Pending verification',cycles:0};
  summaries.push(summary);
+ const contractClose=meta?await closing(meta,date,a.exchange):'';summary.closePremium=contractClose===''?null:Number(contractClose);
  try{
  if(!meta||!a.product||group.some(o=>!['BUY','SELL'].includes(o.side)||!Number.isInteger(o.quantity)))throw Error('Unsupported or unresolved contract');
  const matched=positions.filter(p=>p.trading_symbol===a.symbol&&p.exchange===a.exchange&&p.product===a.product);
@@ -125,10 +126,10 @@ async function run(request,write){
  const sum=result.out.reduce((s,c)=>s+c.pl,0);
  if(p.realised_pnl==null||!Number.isFinite(Number(p.realised_pnl))||Math.abs(sum-Number(p.realised_pnl))>0.05)throw Error('Calculated P&L differs from broker');
  summary.state='Reconciled';summary.cycles=result.out.length;
- const close=await closing(meta,date,a.exchange);
+ const close=contractClose;
  for(const c of result.out){const id=stableId('groww-fills|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product+'|'+c.ids.join('|'));
  pairs.push({...meta,id,date,side:c.side,lots:c.lots,entry:c.entry,exit:c.exit.toFixed(6),reported_pl:c.pl.toFixed(2),close_premium:close,remarks:'Groww verified fills; '+new Date(c.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+'–'+new Date(c.end).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+(close?'; final 5-min candle close':' ; close pending')});}
- }catch(e){summary.state=e.message;unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);const agg=meta&&group.every(o=>['BUY','SELL'].includes(o.side)&&Number.isInteger(o.quantity)&&o.quantity>0)?verifiedAggregate(buy,sell,broker,meta.lot_size):null;if(agg){summary.state='Broker contract total reconciled; execution sequence pending';const close=await closing(meta,date,a.exchange);aggregates.push({...meta,id:stableId('groww-summary|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product),date,side:'BUY',lots:agg.lots,entry:agg.entry,exit:agg.exit.toFixed(6),reported_pl:agg.pl.toFixed(2),close_premium:close,source:'groww_summary',remarks:'Broker reconciled contract total — average buy/sell, not an individual trade or confirmed entry/exit sequence. Missed-profit comparison disabled.'});}}
+ }catch(e){summary.state=e.message;unmatched.push(...group.map(o=>o.id));warnings.push(a.symbol+': '+e.message);const agg=meta&&group.every(o=>['BUY','SELL'].includes(o.side)&&Number.isInteger(o.quantity)&&o.quantity>0)?verifiedAggregate(buy,sell,broker,meta.lot_size):null;if(agg){summary.state='Broker contract total reconciled; execution sequence pending';const close=contractClose;aggregates.push({...meta,id:stableId('groww-summary|'+date+'|'+a.exchange+'|'+a.symbol+'|'+a.product),date,side:'BUY',lots:agg.lots,entry:agg.entry,exit:agg.exit.toFixed(6),reported_pl:agg.pl.toFixed(2),close_premium:close,source:'groww_summary',remarks:'Broker reconciled contract total — average buy/sell, not an individual trade or confirmed entry/exit sequence. Missed-profit comparison disabled.'});}}
  }
  let imported=0,skipped=0;
  if(write&&(pairs.length||aggregates.length)){
