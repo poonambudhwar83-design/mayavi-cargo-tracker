@@ -42,7 +42,7 @@ async function high(r,date,closed){
  }
  if(!candles.size)return null;
  const max=Math.max(...candles.values()),times=[...candles.entries()].filter(([,h])=>h===max).map(([t])=>t).sort((a,b)=>a-b);
- const result={high:Number(max.toFixed(2)),high_time:new Date(times[0]).toISOString(),high_interval_minutes:5,high_ties:times.length,complete:closed&&candles.size===75};
+ const result={high:Number(max.toFixed(2)),high_time:new Date(times[0]).toISOString(),high_interval_minutes:5,high_ties:times.length,complete:closed&&candles.size===75,candles:[...candles.entries()].sort((a,b)=>a[0]-b[0]).map(([t,h])=>[t,h]),session_closed:closed};
  if(result.complete){if(cache.size>=1000)cache.clear();cache.set(ck,result);}
  return result;
 }
