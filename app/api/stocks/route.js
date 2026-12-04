@@ -696,7 +696,7 @@ const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technic
 let paperRecording={status:paperAvailable?'WAIT':'UNAVAILABLE',position:null,reason:paperError};
 if(paperAvailable){try{
  if(paperActive){const observedLeg=paperLeg||(paperActive.contract_key?{key:paperActive.contract_key}:null);if(observedLeg&&!paperLeg)await enrich(exchange,observedLeg);await observePaper(sql,paperUser,paperActive,observedLeg,paperActive.expiry_text,mins,candleFresh&&indexAligned&&last?{close:last[4],completedAt:Date.parse(last[0])+300000}:null);}
- else if(inHours&&mins<910&&candleFresh&&indexAligned&&providerCooldownUntil<=Date.now()&&['CE','PE'].includes(signal.side)){await registerPaper(sql,paperUser,today,symbol,expiry,precisionTaggedSignal,null,signal.key);}
+ else if(inHours&&mins<910&&candleFresh&&indexAligned&&providerCooldownUntil<=Date.now()&&['CE','PE'].includes(signal.side)){await registerPaper(sql,paperUser,today,symbol,expiry,precisionTaggedSignal,null,signal.key,scores);}
  const active=await openPaper(sql,paperUser,symbol);
  const confirmed=['CE','PE'].includes(signal.side);
  if(active){paperRecording={status:active.cohort==='CONFIRMED'?'OPEN':'EXISTING_WATCH_POSITION',position:{id:active.id,strike:Number(active.strike),side:active.side,expiry:active.expiry_text,key:active.contract_key,entry:Number(active.entry),stop:Number(active.stop),activeStop:Number(active.active_stop??active.stop),target1:Number(active.target1),target:Number(active.target2),lastPrice:active.last_price==null?null:Number(active.last_price),opened:active.opened_at,cohort:active.cohort},reason:active.cohort==='CONFIRMED'?null:'Existing historical watch-cohort position occupies this instrument.'};}
