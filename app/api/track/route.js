@@ -1664,11 +1664,7 @@ async function handle(mawb,fallback={}){
             arrivalTimeZone:fast.arrivalTimeZone||fast.scheduledArrivalTimeZone||'',
             arrivalTimeSource:fast.arrivalTimeSource||fast.source||'IndiGo booked-flight schedule'
           }
-        : await trackFlightArrivalEstimate({
-            flightNo:indigoFlight,
-            date:indigoDate,
-            destination:indigoDestination
-          }).catch(()=>null);
+        : null; // Never substitute historical aircraft arrival for a booked cargo ETA.
       if(eta?.arrivalTime){
         shipment.scheduledArrivalDate=eta.arrivalDate||indigoDate;
         shipment.scheduledArrivalTime=eta.arrivalTime;
