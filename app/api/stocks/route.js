@@ -703,6 +703,23 @@ if(paperAvailable){try{
  else if(confirmed){paperRecording={status:'NOT_RECORDED',position:null,reason:'No open ledger row. Same-contract daily limit, quote freshness or recording eligibility may have blocked entry.'};}
  }catch(e){console.warn('regular_paper_record_failed',symbol);paperError='Paper tracking update unavailable';paperRecording={status:'ERROR',position:null,reason:paperError};}}
 
+// Independent watch observations: never register these as confirmed trades.
+if(paperAvailable&&inHours&&candleFresh&&indexAligned&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){
+ try{
+ await sql`CREATE TABLE IF NOT EXISTS mayavi_stocks_watch_observations (username text NOT NULL,trade_day date NOT NULL,symbol text NOT NULL,expiry date NOT NULL,contract_key text NOT NULL,strike numeric NOT NULL,side text NOT NULL,cohort text NOT NULL,call_score integer,put_score integer,entry numeric,target1 numeric,target2 numeric,stop numeric,opened_at timestamptz DEFAULT now(),last_bid numeric,peak_bid numeric,last_quote_at timestamptz,t1_at timestamptz,t2_at timestamptz,stop_at timestamptz,PRIMARY KEY(username,trade_day,symbol,contract_key,cohort))`;
+ if(best&&signal.side==='WAIT'&&(score>=60||watchSide===best)&&mins<910&&leg?.key&&quoteFresh&&leg.ask>0&&leg.bid>0&&leg.ask>=leg.bid){
+ const cohort=score>=75?'FAVORABLE_WATCH':'DIRECTIONAL_WATCH';
+ await sql`INSERT INTO mayavi_stocks_watch_observations(username,trade_day,symbol,expiry,contract_key,strike,side,cohort,call_score,put_score,entry,target1,target2,stop) VALUES(${paperUser},${today}::date,${symbol},${expiry}::date,${leg.key},${atm.strike},${best.toUpperCase()},${cohort},${scores.ce},${scores.pe},${leg.ask},${expectedPlan?.target1??null},${expectedPlan?.target2??null},${expectedPlan?.stop??null}) ON CONFLICT DO NOTHING`;
+ }
+ const observations=await sql`SELECT * FROM mayavi_stocks_watch_observations WHERE username=${paperUser} AND trade_day=${today}::date AND symbol=${symbol}`;
+ for(const o of observations){
+ const qleg=[atm.ce,atm.pe].find(x=>x?.key===o.contract_key);
+ if(!qleg||!(qleg.bid>0)||!Number.isFinite(qleg.quoteTime)||Date.now()-qleg.quoteTime>=120000||qleg.quoteTime<Date.parse(o.opened_at))continue;
+ const at=new Date(qleg.quoteTime).toISOString();
+ await sql`UPDATE mayavi_stocks_watch_observations SET last_bid=${qleg.bid},peak_bid=GREATEST(peak_bid,${qleg.bid}),last_quote_at=${at}::timestamptz,t1_at=CASE WHEN stop_at IS NULL AND ${qleg.bid}>=target1 THEN COALESCE(t1_at,${at}::timestamptz) ELSE t1_at END,t2_at=CASE WHEN stop_at IS NULL AND ${qleg.bid}>=target2 THEN COALESCE(t2_at,${at}::timestamptz) ELSE t2_at END,stop_at=CASE WHEN t2_at IS NULL AND ${qleg.bid}<=stop THEN COALESCE(stop_at,${at}::timestamptz) ELSE stop_at END WHERE username=${paperUser} AND trade_day=${today}::date AND symbol=${symbol} AND contract_key=${o.contract_key} AND cohort=${o.cohort} AND (last_quote_at IS NULL OR last_quote_at<${at}::timestamptz)`;
+ }
+ }catch(e){console.warn('watch_observation_failed',symbol);}
+}
 let momentum;
 const liveMomentum=inHours&&candleFresh&&indexAligned;
 if(!cron&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){
