@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import BooksStrategy from './BooksStrategy.js';
+import StocksMomentum from './StocksMomentum.js';
 const fmt=(x,d=2)=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toLocaleString('en-IN',{maximumFractionDigits:d});
 const time=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
 const box={border:'1px solid #cbd5e1',borderRadius:12,padding:14,background:'#fff',minWidth:0};
@@ -113,6 +114,7 @@ return <main style={{padding:'16px clamp(10px,3vw,28px)',background:'#f1f5f9',co
 <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>{MARKETS.map(x=><button key={x} style={{...btn,background:symbol===x?'#dbeafe':'#fff'}} onClick={()=>{setSymbol(x);setExpiry(positions[x]?.expiry||'');}}>{x}</button>)}<select aria-label="Expiry" value={expiry||data?.expiry||''} onChange={e=>setExpiry(e.target.value)} style={btn}><option value="">Nearest expiry</option>{(data?.expiries||[]).map(x=><option key={x}>{x}</option>)}</select><button style={btn} onClick={()=>setRefresh(v=>v+1)}>Refresh</button></div>
 <div hidden={booksOnly}><MarketSignals symbol={symbol} data={data} error={error} busy={busy} positions={positions} refresh={refresh} onRecord={recordFrom} onOpen={(k,e)=>{setSymbol(k);setExpiry(e);setRefresh(v=>v+1);}}/></div>
 {booksOnly?<BooksStrategy data={data} symbol={symbol} fresh={fresh} error={error} busy={busy}/>:<>
+<StocksMomentum symbol={symbol} snapshot={data} fresh={fresh&&!error}/>
 <PaperPerformance/>
 
 <p style={{fontSize:13,color:'#475569'}}>Refresh every 60 seconds while this tab is visible. Rate limits trigger an automatic cooldown. Snapshot received: {time(data?.asOf)} IST. Groww feed · chain snapshot has no exchange timestamp; candidate last-trade timestamp is checked before an entry setup. OI day change and bid/ask are available for ATM and watched contracts only. Not tick-by-tick.</p>

@@ -22,7 +22,7 @@ export async function GET(request){
   try{
    const url=new URL(request.url);url.search='';url.searchParams.set('regularCron','1');url.searchParams.set('paperUser',u.username);url.searchParams.set('symbol',symbol);url.searchParams.set('scan','1');
    const response=await stocks(new Request(url,{headers:request.headers}));const body=await response.json();
-   results.push({symbol,ok:body.ok===true,signal:body.signal?.side??null,recording:body.paperRecording?.status??null,error:body.ok?body.paperError??null:String(body.error||'Scan unavailable').slice(0,150)});
+   results.push({symbol,ok:body.ok===true,signal:body.signal?.side??null,recording:body.paperRecording?.status??null,momentum:body.momentum?.trades?.map(row=>({strategy:row.strategy,side:row.signal.side??null,status:row.position?.status??'WAIT'}))??null,momentumError:body.momentum?.error??null,error:body.ok?body.paperError??null:String(body.error||'Scan unavailable').slice(0,150)});
    if(response.status===429||/429|rate limit/i.test(body.error||''))return Response.json({ok:false,reason:'Provider rate limit',results},{status:503});
   }catch{results.push({symbol,ok:false,error:'Scan failed'});}
  }}
