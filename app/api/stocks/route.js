@@ -398,7 +398,7 @@ const paperUser=cron?'':regularCron?query.get('paperUser'):String(session.userna
 if(q.get('momentumReport')==='1'){
  try {
   await initMomentum(sql);
-  const history=await sql`SELECT symbol,trade_day::text,strategy,expiry::text,strike,side,entry,stop,target,opened_at,status,exit_price,closed_at,call_score,put_score,entry_reason,observed_high,observed_low,post_exit_high,lot_size FROM mayavi_stocks_momentum_paper WHERE username=${paperUser} AND trade_day BETWEEN ${today}::date - 29 AND ${today}::date ORDER BY opened_at DESC`;
+  const history=await sql`SELECT symbol,trade_day::text,strategy,expiry::text,strike,side,entry,stop,target,opened_at,status,exit_price,closed_at,call_score,put_score,entry_reason,observed_high,observed_low,post_exit_high,lot_size,last_bid,last_quote_at FROM mayavi_stocks_momentum_paper WHERE username=${paperUser} AND trade_day BETWEEN ${today}::date - 29 AND ${today}::date ORDER BY opened_at DESC`;
   return json({ok:true,comparison:await momentumReport(sql,paperUser,symbol,today),history});
  } catch {
   return json({ok:false,error:'Momentum paper results temporarily unavailable.'},503);
