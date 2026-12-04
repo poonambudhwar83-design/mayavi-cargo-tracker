@@ -1665,6 +1665,15 @@ async function handle(mawb,fallback={}){
             arrivalTimeSource:fast.arrivalTimeSource||fast.source||'IndiGo booked-flight schedule'
           }
         : null; // Never substitute historical aircraft arrival for a booked cargo ETA.
+      const landed=await trackFlightScheduleFast({flightNo:indigoFlight,date:indigoDate,origin:indigoOrigin,destination:indigoDestination,preferActualArrival:true}).catch(()=>null);
+      const landedIst=landed?.arrivalIsActual===true&&landed.departureIsActual===true&&landed.departureDate===indigoDate&&landed.departureOrigin===indigoOrigin&&landed.departureDestination===indigoDestination
+        ?normalizeShipmentTimesToIst({origin:indigoOrigin,destination:indigoDestination,arrivalDate:landed.arrivalDate,arrivalTime:landed.arrivalTime,arrivalTimeZone:landed.arrivalTimeZone}):null;
+      const landedMs=landedIst?istWallClockMs(landedIst.arrivalDate,landedIst.arrivalTime):NaN;
+      if(Number.isFinite(landedMs)&&landedMs<=Date.now()&&shipment.departureIsActual===true){
+        shipment.indigoFlightArrivalDate=landedIst.arrivalDate;
+        shipment.indigoFlightArrivalTime=landedIst.arrivalTime;
+        shipment.indigoFlightArrivalSource=landed.arrivalTimeSource||landed.source||'Verified dated aircraft landing';
+      }
       if(eta?.arrivalTime){
         shipment.scheduledArrivalDate=eta.arrivalDate||indigoDate;
         shipment.scheduledArrivalTime=eta.arrivalTime;
