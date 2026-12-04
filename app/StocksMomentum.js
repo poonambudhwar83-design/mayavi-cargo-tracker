@@ -26,7 +26,7 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
         });
         const body = await response.json();
         if (!response.ok || !Array.isArray(body.comparison)) throw new Error('Report unavailable');
-        if (!controller.signal.aborted) setReport({ symbol, rows: body.comparison, history: Array.isArray(body.history)?body.history:null });
+        if (!controller.signal.aborted) setReport({ symbol, rows: body.comparison, history: Array.isArray(body.history)?body.history:null, loadedAt:Date.now() });
       } catch {
         if (!controller.signal.aborted) setReport({ symbol, error: 'Comparison temporarily unavailable.' });
       } finally {
@@ -34,7 +34,7 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
       }
     }
     load();
-    const interval = setInterval(load, 60_000);
+    const interval = setInterval(load, 15_000);
     document.addEventListener('visibilitychange', load);
     return () => {
       controller.abort();
@@ -87,13 +87,13 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
           </table>
         </div>
       ) : <p role="status">{activeReport?.error ?? 'Loading paper results…'}</p>}
-      <h3>Momentum &amp; AI Predictive — Detailed paper trade history</h3>
+      <h3>Momentum &amp; AI Predictive — Live paper trade history</h3><p>Refreshes every 15 seconds while visible. Last report: {clock(activeReport?.loadedAt)} IST. Quote times reflect server observations, not the report refresh.</p>
       <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
         <select aria-label="Strategy" value={historyStrategy} onChange={e=>setHistoryStrategy(e.target.value)}><option value="ALL">All strategies</option>{strategies.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
         <select aria-label="Instrument" value={historySymbol} onChange={e=>setHistorySymbol(e.target.value)}>{['ALL','NIFTY','BANKNIFTY','SENSEX','ITC'].map(v=><option key={v}>{v}</option>)}</select>
         <select aria-label="Period" value={historyPeriod} onChange={e=>setHistoryPeriod(e.target.value)}><option value="TODAY">Today</option><option value="YESTERDAY">Yesterday</option><option value="WEEK">Last 7 days</option><option value="MONTH">Last 30 days</option></select>
       </div>
-      <div style={{overflowX:'auto'}}><table style={{borderSpacing:'12px 6px',textAlign:'left',whiteSpace:'nowrap'}}><thead><tr>{['Date','Strategy','Index','Strike','Expiry','Entry IST','CALL /100','PUT /100','Entry','SL','Target','Exit IST','Exit','P/L points','Exit reason','Lot P/L','High / Low','Post-exit high','Entry reason'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{history?.map(r=><tr key={r.symbol+r.trade_day+r.strategy}><td>{r.trade_day}</td><td>{strategies.find(x=>x[0]===r.strategy)?.[1]||r.strategy}</td><td>{r.symbol}</td><td>{r.strike} {r.side}</td><td>{r.expiry}</td><td>{clock(r.opened_at)}</td><td>{r.call_score??'—'}</td><td>{r.put_score??'—'}</td><td>{price(r.entry)}</td><td>{price(r.stop)}</td><td>{price(r.target)}</td><td>{clock(r.closed_at)}</td><td>{price(r.exit_price)}</td><td style={{color:r.exit_price==null?'inherit':Number(r.exit_price)>=Number(r.entry)?'#16703a':'#b91c1c'}}>{r.exit_price==null?'—':price(Number(r.exit_price)-Number(r.entry))}</td><td>{r.status}</td><td>{r.lot_size>0&&r.exit_price!=null?price((Number(r.exit_price)-Number(r.entry))*Number(r.lot_size)):'Not recorded'}</td><td>{price(r.observed_high)} / {price(r.observed_low)}</td><td>{price(r.post_exit_high)}</td><td>{r.entry_reason||'Not recorded'}</td></tr>)}</tbody></table></div>
+      <div style={{overflowX:'auto'}}><table style={{borderSpacing:'12px 6px',textAlign:'left',whiteSpace:'nowrap'}}><thead><tr>{['Date','Strategy','Index','Strike','Expiry','Entry IST','CALL /100','PUT /100','Entry','SL','Target','Latest bid','Quote IST','Quote status','Running P/L points','Exit IST','Exit','P/L points','Exit reason','Lot P/L','High / Low','Post-exit high','Entry reason'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{history?.map(r=><tr key={r.symbol+r.trade_day+r.strategy}><td>{r.trade_day}</td><td>{strategies.find(x=>x[0]===r.strategy)?.[1]||r.strategy}</td><td>{r.symbol}</td><td>{r.strike} {r.side}</td><td>{r.expiry}</td><td>{clock(r.opened_at)}</td><td>{r.call_score??'—'}</td><td>{r.put_score??'—'}</td><td>{price(r.entry)}</td><td>{price(r.stop)}</td><td>{price(r.target)}</td><td>{price(r.last_bid)}</td><td>{clock(r.last_quote_at)}</td><td>{r.status!=='OPEN'?'CLOSED':r.last_quote_at&&Date.now()-Date.parse(r.last_quote_at)<120000?'RECENT SAMPLE':'STALE / MISSING'}</td><td>{r.status==='OPEN'&&r.last_bid!=null&&r.last_quote_at&&Date.now()-Date.parse(r.last_quote_at)<120000?price(Number(r.last_bid)-Number(r.entry)):'—'}</td><td>{clock(r.closed_at)}</td><td>{price(r.exit_price)}</td><td style={{color:r.exit_price==null?'inherit':Number(r.exit_price)>=Number(r.entry)?'#16703a':'#b91c1c'}}>{r.exit_price==null?'—':price(Number(r.exit_price)-Number(r.entry))}</td><td>{r.status}</td><td>{r.lot_size>0&&r.exit_price!=null?price((Number(r.exit_price)-Number(r.entry))*Number(r.lot_size)):'Not recorded'}</td><td>{price(r.observed_high)} / {price(r.observed_low)}</td><td>{price(r.post_exit_high)}</td><td>{r.entry_reason||'Not recorded'}</td></tr>)}</tbody></table></div>
       {!history?.length&&<p>{history?'No trades in selected period.':'Trade history unavailable.'}</p>}
       <p>New trades record both directional scores and sampled premium extrema when available. Historical gaps and missing lot sizes are not treated as zero.</p>
     </section>
