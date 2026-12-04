@@ -10,6 +10,9 @@ const rate = (count, total) => total ? `${(100 * count / total).toFixed(1)}%` : 
 
 export default function StocksMomentum({ symbol, snapshot, fresh }) {
   const [report, setReport] = useState(null);
+  const [historyStrategy,setHistoryStrategy]=useState('ALL');
+  const [historyPeriod,setHistoryPeriod]=useState('TODAY');
+  const [historySymbol,setHistorySymbol]=useState('ALL');
   useEffect(() => {
     const controller = new AbortController();
     let running = false;
@@ -23,7 +26,7 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
         });
         const body = await response.json();
         if (!response.ok || !Array.isArray(body.comparison)) throw new Error('Report unavailable');
-        if (!controller.signal.aborted) setReport({ symbol, rows: body.comparison });
+        if (!controller.signal.aborted) setReport({ symbol, rows: body.comparison, history: Array.isArray(body.history)?body.history:null });
       } catch {
         if (!controller.signal.aborted) setReport({ symbol, error: 'Comparison temporarily unavailable.' });
       } finally {
@@ -42,6 +45,10 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
 
   const current = fresh && snapshot?.symbol === symbol ? snapshot.momentum : null;
   const activeReport = report?.symbol === symbol ? report : null;
+  const day=(offset=0)=>new Date(Date.now()+19800000-offset*86400000).toISOString().slice(0,10);
+  const history=activeReport?.history?.filter(r=>(historyStrategy==='ALL'||r.strategy===historyStrategy)&&(historySymbol==='ALL'||r.symbol===historySymbol)&&(historyPeriod==='TODAY'?r.trade_day===day():historyPeriod==='YESTERDAY'?r.trade_day===day(1):r.trade_day>=day(historyPeriod==='WEEK'?6:29)));
+  const clock=v=>v?new Date(v).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
+  const price=v=>v==null?'—':Number(v).toFixed(2);
   return (
     <section style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: 12, padding: 14, margin: '12px 0' }}>
       <h2 style={{ marginTop: 0 }}>Momentum paper strategies · {symbol}</h2>
@@ -80,6 +87,15 @@ export default function StocksMomentum({ symbol, snapshot, fresh }) {
           </table>
         </div>
       ) : <p role="status">{activeReport?.error ?? 'Loading paper results…'}</p>}
+      <h3>Momentum &amp; AI Predictive — Detailed paper trade history</h3>
+      <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
+        <select aria-label="Strategy" value={historyStrategy} onChange={e=>setHistoryStrategy(e.target.value)}><option value="ALL">All strategies</option>{strategies.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+        <select aria-label="Instrument" value={historySymbol} onChange={e=>setHistorySymbol(e.target.value)}>{['ALL','NIFTY','BANKNIFTY','SENSEX','ITC'].map(v=><option key={v}>{v}</option>)}</select>
+        <select aria-label="Period" value={historyPeriod} onChange={e=>setHistoryPeriod(e.target.value)}><option value="TODAY">Today</option><option value="YESTERDAY">Yesterday</option><option value="WEEK">Last 7 days</option><option value="MONTH">Last 30 days</option></select>
+      </div>
+      <div style={{overflowX:'auto'}}><table style={{borderSpacing:'12px 6px',textAlign:'left',whiteSpace:'nowrap'}}><thead><tr>{['Date','Strategy','Index','Strike','Expiry','Entry IST','Entry','SL','Target','Exit IST','Exit','P/L points','Exit reason','Lot P/L','High / Low','Post-exit high','Entry reason'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{history?.map(r=><tr key={r.symbol+r.trade_day+r.strategy}><td>{r.trade_day}</td><td>{strategies.find(x=>x[0]===r.strategy)?.[1]||r.strategy}</td><td>{r.symbol}</td><td>{r.strike} {r.side}</td><td>{r.expiry}</td><td>{clock(r.opened_at)}</td><td>{price(r.entry)}</td><td>{price(r.stop)}</td><td>{price(r.target)}</td><td>{clock(r.closed_at)}</td><td>{price(r.exit_price)}</td><td style={{color:r.exit_price==null?'inherit':Number(r.exit_price)>=Number(r.entry)?'#16703a':'#b91c1c'}}>{r.exit_price==null?'—':price(Number(r.exit_price)-Number(r.entry))}</td><td>{r.status}</td><td>Not recorded</td><td>Not recorded</td><td>Not recorded</td><td>Not recorded</td></tr>)}</tbody></table></div>
+      {!history?.length&&<p>{history?'No trades in selected period.':'Trade history unavailable.'}</p>}
+      <p>Historical lot sizes, premium highs/lows, post-exit highs and entry reasons are not stored in this ledger. Missing observations are not treated as zero.</p>
     </section>
   );
 }
