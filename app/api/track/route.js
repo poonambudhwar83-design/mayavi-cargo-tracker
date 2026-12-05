@@ -363,7 +363,15 @@ async function persistEmiratesLiveResult(mawb,shipment={},officialAwbMatched=fal
       if(preserveActual&&key==='arrivalEvidence')continue;
       patch[key]=value;
     }
-    if(freshParts.length>=2){
+    if(shipment.emiratesFullMasterArrival===true&&shipment.arrivalIsActual===true&&shipment.arrivalDate&&shipment.arrivalTime){
+      const oldParts=Array.isArray(stored.partShipments)?stored.partShipments:[];
+      patch.emiratesHistoricalParts=oldParts.length?oldParts:(stored.emiratesHistoricalParts||[]);
+      Object.assign(patch,{emiratesFullMasterArrival:true,partShipments:[],partLoad:false,isPartLoad:false,
+        status:'ARRIVED',arrivalDate:shipment.arrivalDate,arrivalTime:shipment.arrivalTime,
+        arrivalTimeZone:shipment.arrivalTimeZone,arrivalIsActual:true,arrivalEstimate:false,
+        arrivalVerifiedAbsent:false,pendingPieces:0,pendingWeight:0,discrepancy:'',
+        pieces:shipment.pieces,bags:shipment.bags,weight:shipment.weight,flightNo:shipment.flightNo});
+    }else if(freshParts.length>=2){
       const oldParts=Array.isArray(stored.partShipments)?stored.partShipments:[];
       patch.partShipments=mergeEmiratesPartCustoms(
         mergePartMail(freshParts,oldParts),oldParts);
