@@ -1669,12 +1669,21 @@ async function handle(mawb,fallback={}){
       const landedIst=landed?.arrivalIsActual===true&&landed.departureIsActual===true&&landed.departureDate===indigoDate&&landed.departureOrigin===indigoOrigin&&landed.departureDestination===indigoDestination
         ?normalizeShipmentTimesToIst({origin:indigoOrigin,destination:indigoDestination,arrivalDate:landed.arrivalDate,arrivalTime:landed.arrivalTime,arrivalTimeZone:landed.arrivalTimeZone}):null;
       const landedMs=landedIst?istWallClockMs(landedIst.arrivalDate,landedIst.arrivalTime):NaN;
-      if(Number.isFinite(landedMs)&&landedMs<=Date.now()&&shipment.departureIsActual===true){
+      if(Number.isFinite(landedMs)&&landedMs<=Date.now()&&(shipment.departureIsActual===true||shipment.manifested===true)){
         shipment.indigoFlightArrivalDate=landedIst.arrivalDate;
         shipment.indigoFlightArrivalTime=landedIst.arrivalTime;
         shipment.indigoFlightArrivalSource=landed.arrivalTimeSource||landed.source||'Verified dated aircraft landing';
       }
-      if(eta?.arrivalTime){
+      if(shipment.manifested===true&&shipment.indigoFlightArrivalDate&&shipment.indigoFlightArrivalTime){
+        shipment.arrivalDate=shipment.indigoFlightArrivalDate;
+        shipment.arrivalTime=shipment.indigoFlightArrivalTime;
+        shipment.arrivalTimeZone='IST';
+        shipment.arrivalIsActual=true;
+        shipment.arrivalEstimate=false;
+        shipment.arrivalVerifiedAbsent=false;
+        shipment.arrivalTimeSource=shipment.indigoFlightArrivalSource+'; aircraft landing, cargo receipt not confirmed';
+        shipment.status='MANIFESTED';
+      }else if(eta?.arrivalTime){
         shipment.scheduledArrivalDate=eta.arrivalDate||indigoDate;
         shipment.scheduledArrivalTime=eta.arrivalTime;
         shipment.scheduledArrivalTimeZone=eta.arrivalTimeZone||'';
