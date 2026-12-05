@@ -62,7 +62,7 @@ const locked = Object.freeze({
   // CX refresh implementation remains protected by its functional contract below.
   // Freeze verified CX 160 flight/ETA retention: partial carrier responses must not blank the dashboard.
   // Owner-requested 2026-11-07 EK reliability follow-up: relock corrected serial-number search and details expansion.
-  'lib/emirates.js':'752b0f5d73c50a360c5efd3ffcf30dca77a5e82a',
+  // Owner-approved temporary Emirates parser unlock 2026-12-05; full master arrival repair.
   'lib/emiratesFast.js':'7a2224d4e7cc1bb65d51773cac82a73f55c3b197',
   // Thai AirAsia 900 & AirAsia 807 SmartKargo: owner-approved temporary freeze
   // of AWB-specific tracking, DMK connection and verified DEL arrival parser.
