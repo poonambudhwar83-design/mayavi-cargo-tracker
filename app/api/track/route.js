@@ -1697,7 +1697,8 @@ async function handle(mawb,fallback={}){
 
         const currentIst=normalizeShipmentTimesToIst({...shipment});
         const scheduledArrivalMs=istWallClockMs(currentIst.arrivalDate,currentIst.arrivalTime);
-        const missedWithoutDeparture=shipment.departureIsActual!==true&&Number.isFinite(scheduledArrivalMs)&&scheduledArrivalMs<Date.now();
+        // A manifested flight is an explicit assignment: never roll it to another day without a new carrier manifest.
+        const missedWithoutDeparture=shipment.manifested!==true&&shipment.status!=='MANIFESTED'&&shipment.departureIsActual!==true&&Number.isFinite(scheduledArrivalMs)&&scheduledArrivalMs<Date.now();
         if(missedWithoutDeparture){
           shipment.status='DELAYED';
           shipment.delayReason='Scheduled arrival passed but no actual IndiGo departure event is available';
