@@ -170,8 +170,8 @@ export async function GET(request){
         const resolvedDuty=duty??sumHistorical('total_duty');
         const resolvedExtra=extra??sumHistorical('excess_weight');
         rows.push({...base,...physical,
-          totalDuty:resolvedDuty===null||resolvedDuty===undefined?'':String(resolvedDuty),
-          excessWeight:resolvedExtra===null||resolvedExtra===undefined?'':String(resolvedExtra),
+          totalDuty:duty===null||duty===undefined?(resolvedDuty==null?'':String(resolvedDuty)):String(duty),
+          excessWeight:extra===null||extra===undefined?(resolvedExtra==null?'':String(resolvedExtra)):String(extra),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
           // One currently manifested physical part is not the full master.
           weight:isPart?physical.weight:totalWeight(data),
