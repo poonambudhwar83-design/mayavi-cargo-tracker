@@ -5,6 +5,7 @@ import { partIdentity, mergePartMail, mergePartCustoms } from '../../../lib/part
 import { preserveCathayFlight } from '../../../lib/cathayPreserve.js';
 import { guardCathayFinalArrival } from '../../../lib/cathayFinalArrival.js';
 import { consolidatedKuwaitDeparture } from '../../../lib/kuwaitUnifiedView.js';
+import { consolidatedEmiratesMovement } from '../../../lib/emiratesUnifiedView.js';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -431,13 +432,14 @@ export async function PATCH(request){
     }
     const partKey=String(body?.partKey||'').trim();
     const partCustoms=body?.operation==='partCustoms'||body?.operation==='emiratesPartCustoms';
-    const kuwaitBulkMail=body?.operation==='kuwaitMasterMail';
-    const kuwaitBulkCustoms=body?.operation==='kuwaitMasterCustoms';
+    const emiratesBulk=body?.operation==='emiratesMasterMail'||body?.operation==='emiratesMasterCustoms';
+    const kuwaitBulkMail=body?.operation==='kuwaitMasterMail'||body?.operation==='emiratesMasterMail';
+    const kuwaitBulkCustoms=body?.operation==='kuwaitMasterCustoms'||body?.operation==='emiratesMasterCustoms';
     const kuwaitBulk=kuwaitBulkMail||kuwaitBulkCustoms;
     const supportedPart=Boolean(awb&&['065','072','098','176','312','229'].some(prefix=>awb.startsWith(prefix)));
     if(!awb||partKey.length>256||(
         kuwaitBulk
-          ? (!awb.startsWith('229')||Boolean(partKey)||
+          ? (!(emiratesBulk?awb.startsWith('176'):awb.startsWith('229'))||Boolean(partKey)||
              typeof (kuwaitBulkCustoms?body?.customsCleared:body?.mailSent)!=='boolean')
           : partCustoms
           ? (!supportedPart||!partKey||typeof body?.customsCleared!=='boolean')
@@ -462,8 +464,8 @@ export async function PATCH(request){
         // A full KU cargo DEP is one operator-visible master, yet historical
         // physical parts retain their IDs, weights, timestamps and notes.
         // Validate again during each compare-and-swap retry.
-        if(!consolidatedKuwaitDeparture(updated)){
-          return Response.json({ok:false,error:'Kuwait load no longer consolidated. Refresh and select the physical part.'},{status:409});
+        if(!(emiratesBulk?consolidatedEmiratesMovement(updated,awb):consolidatedKuwaitDeparture(updated))){
+          return Response.json({ok:false,error:'Cargo load no longer consolidated. Refresh and select the physical part.'},{status:409});
         }
         const date=new Date().toISOString();
         const actor=String(auth.session?.displayName||auth.session?.username||'Operator');

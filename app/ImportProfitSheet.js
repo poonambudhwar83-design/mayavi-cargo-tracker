@@ -147,6 +147,7 @@ export default function ImportProfitSheet(){
   const [goodsFilter,setGoodsFilter]=useState('');
   const [rateSort,setRateSort]=useState('');
   const [period,setPeriod]=useState('');
+  const [showEmiratesParts,setShowEmiratesParts]=useState(false);
   const [periodOptions,setPeriodOptions]=useState([]);
   const [lastLoaded,setLastLoaded]=useState('');
   useEffect(()=>{
@@ -155,7 +156,8 @@ export default function ImportProfitSheet(){
       if(!active)return;
       const request=++requestSequence;
       try{
-        const response=await fetch('/api/import-profit'+(period?'?month='+encodeURIComponent(period):''),{credentials:'include',cache:'no-store'});
+        const params=new URLSearchParams();if(period)params.set('month',period);if(showEmiratesParts)params.set('emiratesParts','1');
+        const response=await fetch('/api/import-profit?'+params.toString(),{credentials:'include',cache:'no-store'});
         const data=await response.json();
         if(!data.ok)throw new Error(data.error||'Could not open profit sheet.');
         if(active&&request===requestSequence){setRows(data.rows||[]);setPeriodOptions(data.months||[]);setLastLoaded(new Date().toLocaleTimeString('en-IN'));setMessage(current=>current.startsWith('Unable to load')?'':current)}
@@ -168,7 +170,7 @@ export default function ImportProfitSheet(){
     const unsubscribe=subscribeProfitSourceChanges(refresh);
     const timer=setInterval(refresh,30000);
     return()=>{active=false;requestSequence++;clearInterval(timer);unsubscribe()};
-  },[period]);
+  },[period,showEmiratesParts]);
   function effective(row){
     const masterDraft=drafts[row.mawb]||{};
     const partDraft=drafts[row.rowKey||row.mawb]||{};
@@ -281,6 +283,7 @@ export default function ImportProfitSheet(){
             {goodsOptions.map(goods=><option key={goods} value={goods}>{goods==='HH'?'HH':goods==='PROTEIN'?'Protein':goods==='CLOTHES'?'Clothes':goods}</option>)}
           </select>
           <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search MAWB, client, goods" style={{padding:'11px 12px',minWidth:'min(260px,100%)',border:'1px solid #cbd5e1',borderRadius:8}}/>
+          <button type="button" onClick={()=>{setShowEmiratesParts(v=>!v);setDrafts({});setLoading(true)}} style={{border:'1px solid #b8c6db',borderRadius:8,background:'#fff',padding:'11px'}}>{showEmiratesParts?'SHOW EMIRATES COMPLETE LOAD':'SHOW EMIRATES SOURCE PARTS'}</button>
           {(clientFilter||goodsFilter||search)&&<button type="button" onClick={()=>{setClientFilter('');setGoodsFilter('');setSearch('')}} style={{border:'1px solid #b8c6db',borderRadius:8,background:'#fff',padding:'11px'}}>CLEAR FILTERS</button>}
         </div>
         <small style={{color:'#64748b'}}>Updated: {lastLoaded||'—'} • Active + cleared part rows refresh automatically • checks every 30 seconds</small>
@@ -305,7 +308,7 @@ export default function ImportProfitSheet(){
               const active=row.isActiveMaster===true;
               return <tr key={row.rowKey||row.mawb} title={active?'Import Active — physical part not customs cleared':'Customs Cleared — physical part'} style={{background:active?activeMasterColor.row:(goodsColors[String(row.goodsCategory||'').toUpperCase()]?.row||'#fff')}}>
                 <td style={{...cell,borderLeft:active?'4px solid '+activeMasterColor.border:'4px solid transparent',paddingLeft:4}}>{index+1}</td>
-                <td style={{...cell,fontWeight:800}} title={row.partLabel?'Physical '+row.partLabel+' of '+row.mawb:row.mawb}>{row.mawb}</td>
+                <td style={{...cell,fontWeight:800}} title={row.partLabel?'Physical '+row.partLabel+' of '+row.mawb:row.mawb}>{row.mawb}{row.emiratesConsolidated&&<small style={{display:'block',color:'#047857'}}>Complete load{row.emiratesFinanceLocked?' • source duty':''}</small>}{row.emiratesFinanceNote&&<small role="note" style={{display:'block',color:'#92400e'}}>{row.emiratesFinanceNote}</small>}</td>
                 <td style={{...cell,fontWeight:800,color:arrivalDateKey(row.arrivalDate)===todayInIndia()?'#047857':'#334155'}}>{row.arrivalDate||'—'}</td>
                 <td style={cell}>{row.clientName||'—'}</td>
                 <td style={cell}>
@@ -336,10 +339,10 @@ export default function ImportProfitSheet(){
                     onChange={e=>setDrafts(previous=>({...previous,[row.rowKey]:{...(previous[row.rowKey]||{}),excessWeight:e.target.value}}))}
                     onBlur={e=>save(row.mawb,'excessWeight',e.target.value,row.rowKey)}
                     onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
-                    disabled={Boolean(saving[row.rowKey+':excessWeight'])}
+                    disabled={row.emiratesFinanceLocked||Boolean(saving[row.rowKey+':excessWeight'])}
                     placeholder="Extra kg" style={{...inputStyle,width:90,borderColor:'#34d399'}}/>
                 </td>
-                {['totalDuty'].map(field=><td key={field} style={cell}><input title="Duty for this physical part only; other parts of the same MAWB are independent" aria-label={'Total Duty for '+row.mawb+(row.partLabel?' '+row.partLabel:'')} type="number" min="0" step="any" value={row[field]??''} onChange={e=>setDrafts(previous=>({...previous,[row.rowKey]:{...(previous[row.rowKey]||{}),[field]:e.target.value}}))} onBlur={e=>save(row.mawb,field,e.target.value,row.rowKey)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} disabled={Boolean(saving[row.rowKey+':'+field])} placeholder="Part duty" style={inputStyle}/></td>)}
+                {['totalDuty'].map(field=><td key={field} style={cell}><input title="Duty for this physical part only; other parts of the same MAWB are independent" aria-label={'Total Duty for '+row.mawb+(row.partLabel?' '+row.partLabel:'')} type="number" min="0" step="any" value={row[field]??''} onChange={e=>setDrafts(previous=>({...previous,[row.rowKey]:{...(previous[row.rowKey]||{}),[field]:e.target.value}}))} onBlur={e=>save(row.mawb,field,e.target.value,row.rowKey)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} disabled={row.emiratesFinanceLocked||Boolean(saving[row.rowKey+':'+field])} placeholder="Part duty" style={inputStyle}/></td>)}
                 <td style={cell}>{n.dutyPerKg===null?'—':money.format(n.dutyPerKg)}</td>
                 {['rate'].map(field=><td key={field} style={cell}>
                   <div style={{display:'flex',alignItems:'center',gap:2}}>

@@ -9,6 +9,7 @@ import { importArrivalOrder, importMailSixHoursBefore } from '../lib/importEtaTi
 import { saudiaRcsProvisionalMailTime } from '../lib/saudiaProvisionalMail.js';
 import { averageWeightPerBag } from '../lib/averageBagWeight.js';
 import { consolidatedKuwaitDeparture } from '../lib/kuwaitUnifiedView.js';
+import { consolidatedEmiratesMovement } from '../lib/emiratesUnifiedView.js';
 import { refreshScope } from '../lib/autoRefreshScope.js';
 import { notifyProfitSourceChanged } from '../lib/profitSync.js';
 import { resolveSaudiaArrivedMasterFlight } from '../lib/saudiaArrivedMasterFlight.js';
@@ -669,6 +670,10 @@ function expandPartRows(list=[]){
       const one=consolidatedKuwaitDeparture(row);
       if(one)return[one];
     }
+    if(prefix==='176'){
+      const one=consolidatedEmiratesMovement(row);
+      if(one)return[one];
+    }
     if(prefix!=='065'&&prefix!=='098'&&prefix!=='312'&&prefix!=='176'&&prefix!=='229'&&prefix!=='072')return[row];
 
     const raw=Array.isArray(row.partShipments)?row.partShipments.filter(Boolean):[];
@@ -1229,7 +1234,8 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
   async function setMail(value,sent,partKey=''){
      const index=rows.findIndex(x=>normalize(x.mawb)===normalize(value)),row=rows[index];
      if(!row||isExportLikeType(row.shipmentType))return;
-     const unified=consolidatedKuwaitDeparture(row);
+     const emiratesUnified=consolidatedEmiratesMovement(row);
+     const unified=emiratesUnified||consolidatedKuwaitDeparture(row);
      const physicalId=partKey?String(partKey).split('::').slice(1).join('::'):'';
      const partIndex=physicalId&&Array.isArray(row.partShipments)
        ?row.partShipments.findIndex((p,i)=>partIdentity(p,i)===physicalId):-1;
@@ -1245,7 +1251,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
        const res=await fetch('/api/shipments',{
          method:'PATCH',credentials:'include',headers:{'content-type':'application/json'},
          body:JSON.stringify({mawb:row.mawb,mailSent:sent,partKey:physicalId,
-           operation:unified?'kuwaitMasterMail':undefined})
+           operation:unified?(emiratesUnified?'emiratesMasterMail':'kuwaitMasterMail'):undefined})
        });
        const data=await res.json();
        if(!data.ok)throw new Error(data.error||'Mail update failed');
@@ -1282,7 +1288,8 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
    async function setCustomsClear(value,cleared,partKey=''){
     const index=rows.findIndex(x=>normalize(x.mawb)===normalize(value)),row=rows[index];
     if(!row||isExportLikeType(row.shipmentType))return;
-    const unified=consolidatedKuwaitDeparture(row);
+    const emiratesUnified=consolidatedEmiratesMovement(row);
+    const unified=emiratesUnified||consolidatedKuwaitDeparture(row);
     if(unified){
       if(cleared&&row.partShipments.some(part=>part.mailSent!==true)){
         setNote(`${row.mawb}: Select Mail YES before Customs Clear.`);return;
@@ -1295,13 +1302,13 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
       setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?updated:item));
       try{
         const res=await fetch('/api/shipments',{method:'PATCH',credentials:'include',headers:{'content-type':'application/json'},
-          body:JSON.stringify({mawb:row.mawb,operation:'kuwaitMasterCustoms',customsCleared:cleared})});
+          body:JSON.stringify({mawb:row.mawb,operation:emiratesUnified?'emiratesMasterCustoms':'kuwaitMasterCustoms',customsCleared:cleared})});
         const data=await res.json();if(!data.ok)throw new Error(data.error||'Customs update failed');
         if(data.row)setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?dbToRow(data.row):item));
         setShared(true);notifyProfitSourceChanged();
-        setNote(`${row.mawb}: Full Kuwait cargo Customs ${cleared?'CLEARED':'PENDING'} updated for all physical parts.`);
+        setNote(`${row.mawb}: Full consolidated cargo Customs ${cleared?'CLEARED':'PENDING'} updated for all physical parts.`);
       }catch(e){setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?row:item));
-        setNote(`Kuwait Customs save failed: ${e.message||e}`);}
+        setNote(`Consolidated Customs save failed: ${e.message||e}`);}
       return;
     }
     if(hasIndependentCustomsParts(row)){

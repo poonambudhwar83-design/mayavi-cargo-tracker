@@ -3,6 +3,7 @@ import { readSession } from '../../../lib/mayaviAuth.js';
 import { masterKg, partKg } from '../../../lib/arrivalWeights.js';
 import { selectedProfitMonth, profitMonths, currentProfitMonth } from '../../../lib/profitPeriod.js';
 import { selectImportProfitRows, physicalImportProfitRows } from '../../../lib/importProfitPhysicalRows.js';
+import { consolidatedEmiratesMovement, emiratesPartFinancials } from '../../../lib/emiratesUnifiedView.js';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -111,7 +112,9 @@ async function ensureStore(sql){
 }
 export async function GET(request){
   if(!adminOnly(request))return Response.json({ok:false,error:'Admin authorization required.'},{status:403});
-  const month=selectedProfitMonth(new URL(request.url).searchParams.get('month'));
+  const params=new URL(request.url).searchParams;
+  const month=selectedProfitMonth(params.get('month'));
+  const showEmiratesParts=params.get('emiratesParts')==='1';
   if(!month)return Response.json({ok:false,error:'Profit sheets start from October 2026. Choose a valid month.'},{status:400});
   try{
     const sql=sqlClient();
@@ -135,9 +138,15 @@ export async function GET(request){
       // The Import tracker expands real physical parts before dividing them
       // between Active and Customs Cleared. Use the same physical-row counts
       // here; one master MAWB may legitimately occupy several profit rows.
-      const physicalRows=selectImportProfitRows(data,awb,month,currentProfitMonth());
-      if(!physicalRows.length)continue;
+      const consolidated=!showEmiratesParts?consolidatedEmiratesMovement(data,awb):null;
+      const historical=!showEmiratesParts&&awb.startsWith('176')&&data.emiratesFullMasterArrival===true&&data.arrivalIsActual===true&&Array.isArray(data.emiratesHistoricalParts)&&data.emiratesHistoricalParts.length>=2?data.emiratesHistoricalParts:null;
       const financial=saved.get(awb)||{};
+      const sourceParts=consolidated?data.partShipments:historical;
+      const merged=sourceParts?emiratesPartFinancials(awb,sourceParts,financial,partDuties):null;
+      const projected=consolidated&&merged?{...consolidated,partShipments:[]}:data;
+      // Source view is deliberately available for auditing/editing original part duty.
+      const physicalRows=selectImportProfitRows(projected,awb,month,currentProfitMonth());
+      if(!physicalRows.length)continue;
       const base={
         mawb:awb.slice(0,3)+'-'+awb.slice(3),
         clientName:data.clientName||data.client||'',
@@ -155,12 +164,16 @@ export async function GET(request){
       for(const physical of physicalRows){
         const isPart=physical.rowKey!==awb;
         const part=isPart?savedPartDuty.get(awb+'|'+physical.rowKey):null;
-        const duty=isPart?part?.total_duty:financial.total_duty;
-        const extra=isPart?part?.excess_weight:financial.excess_weight;
+        const mergedRow=!isPart&&merged;
+        const duty=mergedRow?merged.duty:isPart?part?.total_duty:financial.total_duty;
+        const extra=mergedRow?merged.extra:isPart?part?.excess_weight:financial.excess_weight;
         rows.push({...base,...physical,
           totalDuty:duty===null||duty===undefined?'':String(duty),
           excessWeight:extra===null||extra===undefined?'':String(extra),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
+          emiratesConsolidated:Boolean(mergedRow),
+          emiratesFinanceLocked:Boolean(mergedRow&&merged.locked),
+          emiratesFinanceNote:mergedRow?merged.notes.join(' '):'',
           // One currently manifested physical part is not the full master.
           weight:isPart?physical.weight:totalWeight(data),
           bags:isPart?physical.bags:totalBags(data)
@@ -191,6 +204,10 @@ export async function PATCH(request){
     if(!shipment)return Response.json({ok:false,error:'Import MAWB not found. Refresh the sheet.'},{status:404});
     if(field==='totalDuty'||field==='excessWeight'){
       const rowKey=String(body?.rowKey||'').trim();
+      if(rowKey===awb&&awb.startsWith('176')){
+        const [history]=await sql`SELECT count(*)::int AS n FROM mayavi_import_profit_part_duty WHERE awb=${awb}`;
+        if(Number(history?.n)>0)return Response.json({ok:false,error:'Consolidated Emirates financials retain original part duty. Open Emirates source parts to edit.'},{status:409});
+      }
       if(!rowKey||!physicalImportProfitRows(shipment.data||{},awb).some(part=>part.rowKey===rowKey))
         return Response.json({ok:false,error:'Shipment part changed or is not identified. Refresh the sheet and enter duty in the correct row.'},{status:409});
       if(field==='excessWeight'&&rowKey!==awb){
