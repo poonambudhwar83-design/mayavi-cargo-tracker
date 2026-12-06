@@ -362,7 +362,7 @@ function officialUrl(row={}){
   // Prefill this row's AWB when the operator clicks the carrier link.
   // Owner-confirmed ParcelsApp permalink: opens the full 11-digit 072 AWB,
   // instead of the old generic Gulf carrier homepage requiring re-entry.
-  if(n.startsWith('072-'))return `https://parcelsapp.com/en/tracking/${allDigits}`;
+  if(n.startsWith('072-'))return 'https://ebooking.champ.aero/webtracking/gf/tracking.asp';
   if(n.startsWith('098-'))return 'https://aicargoportal.airindia.com/icargoneoportal/app/main/#/app';
   if(n.startsWith('141-'))return `https://prdonofz.accelya.io/app/offerandorder/#/shipments/list?type=D&values=${encodeURIComponent(allDigits)}`;
   // Emirates e-SkyCargo uses the same published Search & Track deep-link format.
@@ -383,7 +383,7 @@ function officialUrl(row={}){
   if(n.startsWith('514-'))return 'https://airarabia-g9.ibsplc.aero/icargoneoportal/app/main/#/app';
   return airline?.url||row.officialTracker||'';
 }
-function officialHasDirectMawb(row={}){const n=normalize(row.mawb);return ['020-','072-','074-','075-','125-','141-','157-','176-','217-','232-','235-','312-','607-','807-'].some(prefix=>n.startsWith(prefix))}
+function officialHasDirectMawb(row={}){const n=normalize(row.mawb);return ['020-','074-','075-','125-','141-','157-','176-','217-','232-','235-','312-','607-','807-'].some(prefix=>n.startsWith(prefix))}
 function copyOfficialAwb(awb=''){
   const full=digits(awb);if(!/^\d{11}$/.test(full))return false;
   // Air India Cargo uses one AWB Number field containing all 11 digits.
