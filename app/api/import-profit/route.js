@@ -165,11 +165,13 @@ export async function GET(request){
           const values=historical.map(p=>p[key]).filter(v=>v!==null&&v!==undefined&&v!=='');
           return values.length?values.reduce((sum,v)=>sum+Number(v),0):null;
         };
-        const duty=isPart?part?.total_duty:(financial.total_duty??sumHistorical('total_duty'));
-        const extra=isPart?part?.excess_weight:(financial.excess_weight??sumHistorical('excess_weight'));
+        const duty=isPart?part?.total_duty:financial.total_duty;
+        const extra=isPart?part?.excess_weight:financial.excess_weight;
+        const resolvedDuty=duty??sumHistorical('total_duty');
+        const resolvedExtra=extra??sumHistorical('excess_weight');
         rows.push({...base,...physical,
-          totalDuty:duty===null||duty===undefined?'':String(duty),
-          excessWeight:extra===null||extra===undefined?'':String(extra),
+          totalDuty:resolvedDuty===null||resolvedDuty===undefined?'':String(resolvedDuty),
+          excessWeight:resolvedExtra===null||resolvedExtra===undefined?'':String(resolvedExtra),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
           // One currently manifested physical part is not the full master.
           weight:isPart?physical.weight:totalWeight(data),
