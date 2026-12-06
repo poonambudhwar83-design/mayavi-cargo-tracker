@@ -272,10 +272,9 @@ const dashboardSource=readFileSync('app/DashboardClient.js','utf8');
 assert.ok(dashboardSource.includes("prefix!=='229'&&prefix!=='072')return[row];"),
   'Gulf Air 072 is eligible for independent physical part rows.');
 
-// A 072 row should open the user-verified full-AWB ParcelsApp permalink,
-// not a generic landing page that loses the AWB number.
+// A 072 official link opens CHAMP; the independent live button remains internal.
 const dashboardDirect=readFileSync('app/DashboardClient.js','utf8');
-assert.ok(dashboardDirect.includes("if(n.startsWith('072-'))return `https://parcelsapp.com/en/tracking/${allDigits}`;"));
+assert.ok(dashboardDirect.includes("if(n.startsWith('072-'))return 'https://ebooking.champ.aero/webtracking/gf/tracking.asp';"));
 assert.ok(dashboardDirect.includes('GULF LIVE ↻'));
 const gulfSource=readFileSync('lib/gulfAirParcels.js','utf8');
 assert.ok(dashboardDirect.includes('onClick={()=>void refreshByMawb(r.mawb,{silent:false})}'),
@@ -285,7 +284,7 @@ assert.ok(dashboardDirect.includes('digits(r.mawb).startsWith(\'072\')?<button')
 assert.ok(dashboardDirect.includes("const endpoint=n.startsWith('072-')?'/api/gulf-track':'/api/track'"),
   'Gulf 072 click refresh must run in the dedicated regional backend.');
 assert.ok(gulfSource.includes("const directPage=await publicPageLookup(mawb,detailsUrl);"),
-  'Read the AWB-specific Parcels result that the Mayavi link opens.');
+  'Read the AWB-specific Parcels result as a backend fallback.');
 assert.ok(gulfSource.indexOf('const directPage=await publicPageLookup(mawb,detailsUrl);')<
   gulfSource.indexOf('await publicPageLookup(mawb,PARCELS_TRACK_PACKAGE_URL);'),
   'Mayavi direct result URL must be attempted before Parcels public form fallback.');
