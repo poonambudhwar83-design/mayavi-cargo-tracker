@@ -62,7 +62,8 @@ const locked = Object.freeze({
   // CX refresh implementation remains protected by its functional contract below.
   // Freeze verified CX 160 flight/ETA retention: partial carrier responses must not blank the dashboard.
   // Owner-requested 2026-11-07 EK reliability follow-up: relock corrected serial-number search and details expansion.
-  // Owner-approved temporary Emirates parser unlock 2026-12-05; full master arrival repair.
+  // Owner-approved temporary Emirates re-lock 2026-12-06; live refresh remains enabled.
+  'lib/emirates.js':'7487cf89b329609e2baad42b356a8d1907ce32af',
   'lib/emiratesFast.js':'7a2224d4e7cc1bb65d51773cac82a73f55c3b197',
   // Thai AirAsia 900 & AirAsia 807 SmartKargo: owner-approved temporary freeze
   // of AWB-specific tracking, DMK connection and verified DEL arrival parser.
@@ -456,6 +457,13 @@ for(const [label,fragment] of [
 ]){
   if(!sharedRoute.includes(fragment)){
     console.error('TEMPORARILY LOCKED AIR ARABIA 514 REGRESSION: '+label+'. Explicit owner-approved unlock required.');
+    changed=true;
+  }
+}
+// Emirates-only shared route guards; other airlines remain editable.
+for(const fragment of ["if(mawb.startsWith('176-')) return trackEmirates(mawb);","shipment.loadStatus==='Complete Load in transit'&&shipment.partLoad===false&&shipment.isPartLoad===false","patch.emiratesHistoricalParts=oldParts.length?oldParts:(stored.emiratesHistoricalParts||[]);","arrivalDate:shipment.arrivalDate||'',arrivalTime:shipment.arrivalTime||''"]){
+  if(!sharedRoute.includes(fragment)){
+    console.error('LOCKED EMIRATES 176 CONTRACT CHANGED: '+fragment+'. Explicit owner-approved unlock required.');
     changed=true;
   }
 }
