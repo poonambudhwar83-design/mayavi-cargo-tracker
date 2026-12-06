@@ -155,8 +155,18 @@ export async function GET(request){
       for(const physical of physicalRows){
         const isPart=physical.rowKey!==awb;
         const part=isPart?savedPartDuty.get(awb+'|'+physical.rowKey):null;
-        const duty=isPart?part?.total_duty:financial.total_duty;
-        const extra=isPart?part?.excess_weight:financial.excess_weight;
+        // For a verified reunited Emirates master, retain historical part financials.
+        // Explicit master values take precedence; never add master and part duty twice.
+        const reunited=!isPart&&awb.startsWith('176')&&data.partLoad===false&&data.isPartLoad===false&&
+          (data.emiratesFullMasterArrival===true||data.loadStatus==='Complete Load in transit')&&
+          Array.isArray(data.emiratesHistoricalParts)&&data.emiratesHistoricalParts.length>0;
+        const historical=reunited?partDuties.filter(p=>awbDigits(p.awb)===awb):[];
+        const sumHistorical=key=>{
+          const values=historical.map(p=>p[key]).filter(v=>v!==null&&v!==undefined&&v!=='');
+          return values.length?values.reduce((sum,v)=>sum+Number(v),0):null;
+        };
+        const duty=isPart?part?.total_duty:(financial.total_duty??sumHistorical('total_duty'));
+        const extra=isPart?part?.excess_weight:(financial.excess_weight??sumHistorical('excess_weight'));
         rows.push({...base,...physical,
           totalDuty:duty===null||duty===undefined?'':String(duty),
           excessWeight:extra===null||extra===undefined?'':String(extra),
