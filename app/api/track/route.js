@@ -371,6 +371,20 @@ async function persistEmiratesLiveResult(mawb,shipment={},officialAwbMatched=fal
         arrivalTimeZone:shipment.arrivalTimeZone,arrivalIsActual:true,arrivalEstimate:false,
         arrivalVerifiedAbsent:false,pendingPieces:0,pendingWeight:0,discrepancy:'',
         pieces:shipment.pieces,bags:shipment.bags,weight:shipment.weight,flightNo:shipment.flightNo});
+    }else if(shipment.loadStatus==='Complete Load in transit'&&shipment.partLoad===false&&shipment.isPartLoad===false&&
+      shipment.status==='DEPARTED'&&shipment.arrivalIsActual===false&&freshParts.length===0&&
+      Number(shipment.totalPieces)>0&&Number(shipment.pieces)===Number(shipment.totalPieces)&&
+      Number(shipment.weight)===Number(shipment.totalWeight)&&!preserveActual){
+      const oldParts=Array.isArray(stored.partShipments)?stored.partShipments:[];
+      patch.emiratesHistoricalParts=oldParts.length?oldParts:(stored.emiratesHistoricalParts||[]);
+      Object.assign(patch,{partShipments:[],partLoad:false,isPartLoad:false,
+        emiratesFullMasterArrival:false,status:'DEPARTED',arrivalIsActual:false,
+        arrivalDate:shipment.arrivalDate||'',arrivalTime:shipment.arrivalTime||'',
+        arrivalEstimate:Boolean(shipment.arrivalEstimate),discrepancy:'',
+        pieces:shipment.pieces,bags:shipment.bags,weight:shipment.weight,
+        totalPieces:shipment.totalPieces,totalWeight:shipment.totalWeight,
+        arrivedPieces:0,arrivedWeight:0,pendingPieces:shipment.totalPieces,
+        pendingWeight:shipment.totalWeight,flightNo:shipment.flightNo});
     }else if(freshParts.length>=2){
       const oldParts=Array.isArray(stored.partShipments)?stored.partShipments:[];
       patch.partShipments=mergeEmiratesPartCustoms(
