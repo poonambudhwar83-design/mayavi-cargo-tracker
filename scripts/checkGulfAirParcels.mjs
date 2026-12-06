@@ -75,7 +75,13 @@ assert.equal(submission.ok,true);
 assert.equal(submission.method,'PHYSICAL_INPUT_AND_BUTTON_CLICK');
 assert.equal(submission.awbEntered,'07295056684');
 assert.equal(inputEl.value,'07295056684');
-assert.deepEqual(flow,['FOCUS_AWB_INPUT','READ_DOM','TYPE:07295056684','READ_DOM','READ_DOM','READ_DOM','READ_DOM','PHYSICAL_TRACK_CLICK']);
+assert.deepEqual(flow,['READ_DOM','FOCUS_AWB_INPUT','READ_DOM','TYPE:07295056684','READ_DOM','READ_DOM','READ_DOM','READ_DOM','PHYSICAL_TRACK_CLICK']);
+flow.length=0;
+const prefilledSubmission=await submitGulfAirParcelsForm(browserMock,awb);
+assert.equal(prefilledSubmission.ok,true);
+assert.equal(inputEl.value,'07295056684');
+assert.equal(flow.some(x=>x.startsWith('TYPE:')||x==='FOCUS_AWB_INPUT'),false);
+assert.equal(flow.filter(x=>x==='PHYSICAL_TRACK_CLICK').length,1);
 
 
 // Regression from the actual ParcelsApp Gulf Air UI: two booked legs,
