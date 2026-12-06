@@ -145,7 +145,7 @@ export async function GET(request){
       const merged=sourceParts?emiratesPartFinancials(awb,sourceParts,financial,partDuties):null;
       const projected=consolidated&&merged?{...consolidated,partShipments:[]}:data;
       // Source view is deliberately available for auditing/editing original part duty.
-      const physicalRows=selectImportProfitRows(projected,awb,month,currentProfitMonth());
+      const physicalRows=projected===data?selectImportProfitRows(data,awb,month,currentProfitMonth()):selectImportProfitRows(projected,awb,month,currentProfitMonth());
       if(!physicalRows.length)continue;
       const base={
         mawb:awb.slice(0,3)+'-'+awb.slice(3),
@@ -166,10 +166,10 @@ export async function GET(request){
         const part=isPart?savedPartDuty.get(awb+'|'+physical.rowKey):null;
         const mergedRow=!isPart&&merged;
         const duty=mergedRow?merged.duty:isPart?part?.total_duty:financial.total_duty;
-        const extra=mergedRow?merged.extra:isPart?part?.excess_weight:financial.excess_weight;
+        const extra=isPart?part?.excess_weight:financial.excess_weight;
         rows.push({...base,...physical,
           totalDuty:duty===null||duty===undefined?'':String(duty),
-          excessWeight:extra===null||extra===undefined?'':String(extra),
+          excessWeight:mergedRow?merged.extra:(extra===null||extra===undefined?'':String(extra)),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
           emiratesConsolidated:Boolean(mergedRow),
           emiratesFinanceLocked:Boolean(mergedRow&&merged.locked),
@@ -208,7 +208,7 @@ export async function PATCH(request){
         const [history]=await sql`SELECT count(*)::int AS n FROM mayavi_import_profit_part_duty WHERE awb=${awb}`;
         if(Number(history?.n)>0)return Response.json({ok:false,error:'Consolidated Emirates financials retain original part duty. Open Emirates source parts to edit.'},{status:409});
       }
-      if(!rowKey||!physicalImportProfitRows(shipment.data||{},awb).some(part=>part.rowKey===rowKey))
+      if(!rowKey||(!physicalImportProfitRows(shipment.data||{},awb).some(part=>part.rowKey===rowKey)&&!(rowKey===awb&&consolidatedEmiratesMovement(shipment.data||{},awb))))
         return Response.json({ok:false,error:'Shipment part changed or is not identified. Refresh the sheet and enter duty in the correct row.'},{status:409});
       if(field==='excessWeight'&&rowKey!==awb){
         await sql`INSERT INTO mayavi_import_profit_part_duty (awb,part_key,excess_weight,updated_by)

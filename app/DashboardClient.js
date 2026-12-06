@@ -436,7 +436,7 @@ function currentImportIstMonth(){
   const items=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).formatToParts(new Date());
   return items.find(x=>x.type==='year')?.value+'-'+items.find(x=>x.type==='month')?.value;
 }
-function isCustomsArchived(row={}){const kuwait=consolidatedKuwaitDeparture(row);return isImportLikeType(row.shipmentType)&&(kuwait?kuwait.customsCleared===true:row.customsCleared===true)}
+function isCustomsArchived(row={}){const emirates=consolidatedEmiratesMovement(row);if(emirates)return emirates.customsCleared===true;const kuwait=consolidatedKuwaitDeparture(row);return isImportLikeType(row.shipmentType)&&(kuwait?kuwait.customsCleared===true:row.customsCleared===true)}
 function isExportArchived(row={}){return isExportLikeType(row.shipmentType)&&row.handoverDone===true&&row.masterCopyReceived===true}
 function isPartArrived(row={}){return String(row.status||'').toUpperCase().includes('PART ARRIVED')}
 // Thai AirAsia's 900 SmartKargo record can confirm its 31 Oct final
@@ -1251,7 +1251,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
        const res=await fetch('/api/shipments',{
          method:'PATCH',credentials:'include',headers:{'content-type':'application/json'},
          body:JSON.stringify({mawb:row.mawb,mailSent:sent,partKey:physicalId,
-           operation:unified?(emiratesUnified?'emiratesMasterMail':'kuwaitMasterMail'):undefined})
+           operation:unified?'kuwaitMasterMail':undefined,...(emiratesUnified?{operation:'emiratesMasterMail'}:{})})
        });
        const data=await res.json();
        if(!data.ok)throw new Error(data.error||'Mail update failed');
@@ -1302,7 +1302,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
       setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?updated:item));
       try{
         const res=await fetch('/api/shipments',{method:'PATCH',credentials:'include',headers:{'content-type':'application/json'},
-          body:JSON.stringify({mawb:row.mawb,operation:emiratesUnified?'emiratesMasterCustoms':'kuwaitMasterCustoms',customsCleared:cleared})});
+          body:JSON.stringify({mawb:row.mawb,operation:'kuwaitMasterCustoms',customsCleared:cleared,...(emiratesUnified?{operation:'emiratesMasterCustoms'}:{})})});
         const data=await res.json();if(!data.ok)throw new Error(data.error||'Customs update failed');
         if(data.row)setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?dbToRow(data.row):item));
         setShared(true);notifyProfitSourceChanged();
