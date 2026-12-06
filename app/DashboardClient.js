@@ -1306,9 +1306,9 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
         const data=await res.json();if(!data.ok)throw new Error(data.error||'Customs update failed');
         if(data.row)setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?dbToRow(data.row):item));
         setShared(true);notifyProfitSourceChanged();
-        setNote(`${row.mawb}: Full consolidated cargo Customs ${cleared?'CLEARED':'PENDING'} updated for all physical parts.`);
+        setNote(`${row.mawb}: Full ${emiratesUnified?'Emirates':'Kuwait'} cargo Customs ${cleared?'CLEARED':'PENDING'} updated for all physical parts.`);
       }catch(e){setRows(list=>list.map(item=>normalize(item.mawb)===normalize(value)?row:item));
-        setNote(`Consolidated Customs save failed: ${e.message||e}`);}
+        setNote(`${emiratesUnified?'Emirates':'Kuwait'} Customs save failed: ${e.message||e}`);}
       return;
     }
     if(hasIndependentCustomsParts(row)){

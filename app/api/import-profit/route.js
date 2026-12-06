@@ -169,7 +169,8 @@ export async function GET(request){
         const extra=isPart?part?.excess_weight:financial.excess_weight;
         rows.push({...base,...physical,
           totalDuty:duty===null||duty===undefined?'':String(duty),
-          excessWeight:mergedRow?merged.extra:(extra===null||extra===undefined?'':String(extra)),
+          excessWeight:extra===null||extra===undefined?'':String(extra),
+          ...(mergedRow?{excessWeight:merged.extra}:{}),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
           emiratesConsolidated:Boolean(mergedRow),
           emiratesFinanceLocked:Boolean(mergedRow&&merged.locked),
