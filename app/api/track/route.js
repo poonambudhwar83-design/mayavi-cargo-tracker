@@ -540,7 +540,9 @@ async function dedicatedOfficial(mawb,options={}){
     if(official.ok)return official;
     const parcels=await trackGulfAirParcels(mawb);
     if(parcels.ok)return parcels;
-    const sourceFailures=[...(official.debug?.sourceErrors||[official.reason]),parcels.reason].filter(Boolean);
+    const alternate=await trackWithTrackingMore(mawb,{iata:'GF',name:'Gulf Air Cargo',url:'https://ebooking.champ.aero/webtracking/gf/tracking.asp'});
+    if(alternate.ok&&Number(alternate.shipment?.pieces)>0&&Number(alternate.shipment?.weight)>0)return alternate;
+    const sourceFailures=[...(official.debug?.sourceErrors||[official.reason]),parcels.reason,alternate.reason].filter(Boolean);
     return {ok:false,reason:sourceFailures.join(' | ').slice(0,450)||'No verified Gulf cargo data',
       officialTracker:parcels.officialTracker||official.officialTracker,
       manualHint:parcels.manualHint||official.manualHint,
