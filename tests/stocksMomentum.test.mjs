@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { momentumOrder, momentumSignals } from '../lib/stocksMomentum.mjs';
+import { earlyEntryWatch, momentumOrder, momentumSignals } from '../lib/stocksMomentum.mjs';
 import { momentumReport, trackMomentum } from '../lib/stocksMomentumLedger.mjs';
 
 const step = 300_000;
@@ -16,7 +16,7 @@ test('early alert applies before the breakout and waits for consecutive fresh ca
   session[6][2] = 102.2;
   session[2][3] = 96;
   const scan = (spot, eligible = true, bars = session) =>
-    momentumSignals({ history: [], session: bars, spot, eligible }).EARLY;
+    earlyEntryWatch({ session: bars, spot, eligible });
   assert.equal(scan(101.91).side, 'CE');
   assert.equal(scan(102.2).side, undefined);
   assert.equal(scan(101.91, false).side, undefined);
@@ -28,7 +28,7 @@ test('opening momentum can identify either side after five completed candles', (
   session[4][1] = 100.1;
   session[4][2] = 100.38;
   const scan = (bars, spot, eligible = true) =>
-    momentumSignals({ history: [], session: bars, spot, eligible }).EARLY;
+    earlyEntryWatch({ session: bars, spot, eligible });
   assert.equal(scan(session, 100.39).side, 'CE');
   assert.equal(scan(session, 100.39).invalidation, session[4][3]);
   const rejected = [...session.slice(0, 4), [...session[4]]];
