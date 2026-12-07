@@ -45,6 +45,7 @@ export default function StocksMomentum({ symbol, snapshot, fresh, strategyFilter
   }, [symbol]);
 
   const current = fresh && snapshot?.symbol === symbol ? snapshot.momentum : null;
+  const historical = snapshot?.symbol === symbol && snapshot.marketMode === 'HISTORICAL' ? snapshot : null;
   const activeReport = report?.symbol === symbol ? report : null;
   const day=(offset=0)=>new Date(Date.now()+19800000-offset*86400000).toISOString().slice(0,10);
   const history=activeReport?.history?.filter(r=>(historyStrategy==='ALL'||r.strategy===historyStrategy)&&(historySymbol==='ALL'||r.symbol===historySymbol)&&(historyPeriod==='TODAY'?r.trade_day===day():historyPeriod==='YESTERDAY'?r.trade_day===day(1):r.trade_day>=day(historyPeriod==='WEEK'?6:29)));
@@ -54,20 +55,25 @@ export default function StocksMomentum({ symbol, snapshot, fresh, strategyFilter
     <section style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: 12, padding: 14, margin: '12px 0' }}>
       <h2 style={{ marginTop: 0 }}>Momentum paper strategies · {symbol}</h2>
       {strategies.filter(([id])=>!strategyFilter||id===strategyFilter).map(([id, label]) => {
-        const signal = current?.signals?.[id];
+        const review = id === 'PREDICTIVE' ? historical?.predictiveReview : null;
+        const signal = current?.signals?.[id] ?? review?.signal;
         const trade = current?.trades?.find(row => row.strategy === id);
         const position = trade?.position;
         return (
           <div key={id}>
             <h3>{label}</h3>
+            {review && <p><strong>Historical model review</strong> · {historical.sessionDate} · candle close {clock(review.candleClosedAt)} IST</p>}
             <p>{signal?.side
               ? `${signal.side === 'CE' ? 'Call' : 'Put'} watch${signal.breakout ? ' · breakout level ' + signal.breakout : ''}`
-              : signal?.reason ?? 'Awaiting live Groww data'}</p>
+              : signal?.reason ?? historical?.signal?.reason ?? 'Awaiting live Groww data'}</p>
             {id === 'PREDICTIVE' && signal?.upScore != null && (
               <p>15-minute upward model score {signal.upScore}% · {signal.trainingSamples} historical training examples</p>
             )}
+            {review && <p>Calculated from completed candles. Paper trade history requires recorded live entries.</p>}
+            {!review && signal?.trainingSamples != null && signal.upScore == null && <p>{signal.trainingSamples} historical training examples</p>}
             {position && <p>Paper {position.status} · {position.strike} {position.side} · {position.expiry} · Entry ₹{position.entry} · Stop ₹{position.stop} · Target ₹{position.target}</p>}
-            {trade?.entryBlocked && <p>{trade.entryBlocked}</p>}
+            {!position && signal?.side && !review && (trade?.entryBlocked || current?.entryBlocked) &&
+              <p>Paper entry blocked · {trade?.entryBlocked || current.entryBlocked}</p>}
           </div>
         );
       })}

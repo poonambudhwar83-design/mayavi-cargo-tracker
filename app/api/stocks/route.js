@@ -320,7 +320,11 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
  const spot=quoteFeed.status==='LIVE_QUOTES_VERIFIED'?quoteFeed.indexLtp:last?.[4]??chainSpot;
  const sum=side=>chain.length&&chain.every(x=>x[side]?.oi!=null)?chain.reduce((a,x)=>a+Number(x[side].oi),0):null;
  const coi=sum('ce'),poi=sum('pe'),a=all.map(c=>c[4]),high=candles.length?Math.max(...candles.map(c=>c[2])):null,low=candles.length?Math.min(...candles.map(c=>c[3])):null,pivot=last&&high!==null?(high+low+last[4])/3:null;
- return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,quoteFeed,marketMode:'HISTORICAL',sessionDate,expectedWatch:expectedOptionWatch({symbol,expiry:requested,today,chain,atm,historical:true}),outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
+ const predictiveReview=last&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)
+  ? { candleClosedAt:new Date(Date.parse(last[0])+300000).toISOString(),
+      signal:momentumSignals({history:all,session:candles,spot:last[4],eligible:true}).PREDICTIVE }
+  : null;
+ return json({ok:true,symbol,spot,expiry:requested,expiries,chain,atmQuote:atm,chainSource,chainReceivedAt,chainSpot,quoteFeed,marketMode:'HISTORICAL',sessionDate,predictiveReview,expectedWatch:expectedOptionWatch({symbol,expiry:requested,today,chain,atm,historical:true}),outlook:marketOutlook({rows:all,sessionRows:candles,sessionDate}),asOf:last?.[0]||chainReceivedAt,candleFresh:false,inHours:false,
   signal:{side:'WAIT',reason:reason+' — research only; no new paper entry.'},candles,
   history:{sessions:new Set(all.map(c=>istDate(c[0]))).size,candles:all.length,from:all[0]?istDate(all[0][0]):null,to:sessionDate,completedToday:sessionDate===today?candles.length:0},
   metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
@@ -724,7 +728,13 @@ let momentum;
 const liveMomentum=inHours&&candleFresh&&indexAligned;
 if(!cron&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){
  const signals=momentumSignals({history:historical,session:todayClosed,spot,eligible:liveMomentum});
- momentum={signals};
+ const entryBlocked=!liveMomentum?'Fresh completed candles and aligned Groww spot required'
+  :mins>=905?'Paper entry cutoff reached (3:05 PM IST)'
+  :expiry!==expiries[0]?'Paper entry uses the nearest expiry'
+  :equityOptions.has(symbol)&&Date.parse(expiry)-Date.parse(today)<=3*86400000?'Stock option expiry is within three days'
+  :providerCooldownUntil>Date.now()?'Groww rate-limit cooldown active'
+  :null;
+ momentum={signals,entryBlocked};
  try {
   await initMomentum(sql);
   const quotes=new Map([atm.ce,atm.pe,watch,paperLeg].filter(l=>l?.key).map(l=>[l.key,Promise.resolve(l)]));
@@ -735,10 +745,8 @@ if(!cron&&['NIFTY','BANKNIFTY','SENSEX','ITC'].includes(symbol)){
    }
    return quotes.get(key);
   };
-  const nearest=expiry===expiries[0];
-  const eligibleExpiry=!equityOptions.has(symbol)||Date.parse(expiry)-Date.parse(today)>3*86400000;
   momentum.trades=await trackMomentum(sql,{username:paperUser,symbol,today,expiry,atm,signals,getQuote,scores,
-   canEnter:liveMomentum&&mins<905&&nearest&&eligibleExpiry&&providerCooldownUntil<=Date.now()});
+   canEnter:!entryBlocked&&providerCooldownUntil<=Date.now()});
  } catch {
   momentum.error='Momentum paper ledger temporarily unavailable.';
   console.warn('momentum_paper_storage_failed',symbol);
