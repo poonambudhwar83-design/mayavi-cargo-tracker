@@ -3,8 +3,8 @@ const clock = new Intl.DateTimeFormat('en-IN', {
 });
 const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const exits = {
-  T2: 'Target exit', TARGET: 'Target exit', STOP: 'Stop-loss', TRAIL_EXIT: 'Trailing stop',
-  TECH_EXIT: 'Technical exit', TIME_EXIT: 'Time exit', TIME: 'Time exit',
+  T2: 'Target exit', STOP: 'Stop-loss', TRAIL_EXIT: 'Trailing stop',
+  TECH_EXIT: 'Technical exit', TIME_EXIT: 'Time exit',
   EOD_MARK: 'Closing mark', UNOBSERVED: 'Unverified exit', UNVERIFIED: 'Unverified exit',
   OPEN: 'Open'
 };
@@ -19,7 +19,7 @@ function targetResult(trade, level, hit, hitAt) {
   return 'Not hit';
 }
 
-export default function StockTradeResults({ rows, momentum = false, marketLabel = symbol => symbol }) {
+export default function StockTradeResults({ rows, marketLabel = symbol => symbol }) {
   if (!rows.length) return <p>No recorded paper trades for this selection.</p>;
 
   const cell = { padding: '8px 6px', verticalAlign: 'top' };
@@ -29,15 +29,11 @@ export default function StockTradeResults({ rows, momentum = false, marketLabel 
         <th key={label} scope="col" style={cell}>{label}</th>
       )}</tr></thead>
       <tbody>{rows.map(trade => {
-        const singleTarget = momentum || trade.strategy === 'PREDICTIVE' || trade.strategy === 'EARLY';
-        const finalHit = singleTarget ? trade.status === 'TARGET' : Boolean(trade.target2_at) || trade.status === 'T2';
-        const finalAt = singleTarget ? (finalHit ? trade.closed_at : null) : trade.target2_at;
-        const targets = singleTarget
-          ? [['Target', trade.target, finalHit, finalAt]]
-          : [
-            ['T1', trade.target1, Boolean(trade.target1_at) || finalHit, trade.target1_at],
-            ['T2', trade.target2, finalHit, finalAt]
-          ];
+        const finalHit = Boolean(trade.target2_at) || trade.status === 'T2';
+        const targets = [
+          ['T1', trade.target1, Boolean(trade.target1_at) || finalHit, trade.target1_at],
+          ['T2', trade.target2, finalHit, trade.target2_at]
+        ];
         return <tr key={[trade.strategy, trade.id ?? [trade.symbol, trade.trade_day].join('/')].join('/')} style={{ borderTop: '1px solid #e2e8f0' }}>
           <th scope="row" style={cell}>
             {marketLabel(trade.symbol)} {trade.strike} {trade.side}
