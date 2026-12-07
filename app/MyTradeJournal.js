@@ -64,7 +64,28 @@ function strikeSummary(rows){
 }
 const input={display:'block',width:'100%',boxSizing:'border-box',padding:9,border:'1px solid #94a3b8',borderRadius:6,color:'#172554',background:'#fff'};
 const btn={padding:'9px 13px',border:'1px solid #94a3b8',borderRadius:8,background:'#fff',color:'#172554',fontWeight:700,cursor:'pointer'};
+function TradeAnalysis({rows,date,marketFilter,optionFilter}){
+ const [period,setPeriod]=useState('daily');
+ const filtered=rows.filter(r=>(marketFilter==='ALL'||r.market===marketFilter)&&(optionFilter==='ALL'||r.option_type===optionFilter));
+ const groups=strikeSummary(filtered);
+ const days=[...new Set(filtered.map(r=>r.date))].sort().reverse();
+ const bucket=d=>{if(period==='monthly')return d.slice(0,7);if(period==='weekly'){const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()-(t.getUTCDay()+6)%7);return t.toISOString().slice(0,10);}return d;};
+ const summary=new Map();
+ for(const d of days)summary.set(bucket(d),{total:0,loss:0,low:0,good:0,pending:0,sum:0});
+ const details=[];
+ for(const g of groups){const d=g.rows[0].date,s=summary.get(bucket(d));const p=g.points;if(!Number.isFinite(p)){s.pending++;continue;}s.total++;s.sum+=p;const category=p<0?'loss':p<1000?'low':'good';s[category]++;details.push({g,d,p,category});}
+ const pct=(n,t)=>t?(100*n/t).toFixed(1)+'%':'—';
+ const selected=summary.get(bucket(date))||{total:0,loss:0,low:0,good:0,pending:0,sum:0};
+ return <section aria-label="Trade Analysis" style={{background:'#fff',padding:14,border:'1px solid #cbd5e1',borderRadius:10}}>
+ <h3>Trade Analysis — actual trades</h3><p>One combined contract per date, index, expiry, strike and option type. Gross captured points before charges; open or incomplete groups excluded. Zero points counts in under 10, not loss. Broker contract summaries count as one combined contract, not individual executions.</p>
+ <label>Period <select value={period} onChange={e=>setPeriod(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly (Monday start)</option><option value="monthly">Monthly</option></select></label>
+ <h4>{bucket(date)} — selected period</h4><div style={{display:'flex',flexWrap:'wrap',gap:12}}>{[['Closed contracts',selected.total],['Loss',pct(selected.loss,selected.total)],['0 to under 10 points',pct(selected.low,selected.total)],['10+ points',pct(selected.good,selected.total)],['Loss + under 10',pct(selected.loss+selected.low,selected.total)]].map(([k,v])=><div key={k} style={{flex:'1 1 140px',padding:12,border:'1px solid #cbd5e1',borderRadius:8}}><small>{k}</small><div style={{fontWeight:800,fontSize:20}}>{v}</div></div>)}</div>
+ <h4>Historical percentages</h4><div style={{overflowX:'auto'}}><table style={{width:'100%',whiteSpace:'nowrap',textAlign:'left'}}><thead><tr>{['Period','Closed','Loss count / %','Under 10 count / %','10+ count / %','Combined %','Avg points','Pending'].map(k=><th key={k} style={{padding:8}}>{k}</th>)}</tr></thead><tbody>{[...summary].map(([d,s])=><tr key={d}>{[d,s.total,s.loss+' / '+pct(s.loss,s.total),s.low+' / '+pct(s.low,s.total),s.good+' / '+pct(s.good,s.total),pct(s.loss+s.low,s.total),s.total?fmt(s.sum/s.total):'—',s.pending].map((v,i)=><td key={i} style={{padding:8,borderTop:'1px solid #cbd5e1'}}>{v}</td>)}</tr>)}</tbody></table></div>
+ <h4>Loss and under 10 points — selected period</h4><div style={{overflowX:'auto'}}><table style={{width:'100%',whiteSpace:'nowrap',textAlign:'left'}}><thead><tr>{['Date','Index','Expiry','Strike','CE/PE','Points','Gross P&L','Category'].map(k=><th key={k} style={{padding:8}}>{k}</th>)}</tr></thead><tbody>{details.filter(x=>bucket(x.d)===bucket(date)&&x.category!=='good').map(({g,d,p,category})=><tr key={g.key}>{[d,g.market,g.expiry,g.strike,g.type,fmt(p),fmt(g.pl,true),category==='loss'?'Loss':'Under 10'].map((v,i)=><td key={i} style={{padding:8,color:i>=5?tone(p):'#172554'}}>{v}</td>)}</tr>)}</tbody></table></div>
+ {!filtered.length&&<p>No saved trades match the filters.</p>}</section>;
+}
 export default function MyTradeJournal(){
+ const [journalTab,setJournalTab]=useState('history');
  const [rows,setRows]=useState([]),[form,setForm]=useState(fresh),[date,setDate]=useState(today),[busy,setBusy]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[pendingDelete,setPendingDelete]=useState(null),[sync,setSync]=useState(null),[syncBusy,setSyncBusy]=useState(false),[syncError,setSyncError]=useState('');
  useEffect(()=>{let active=true;fetch('/api/stocks-trade-journal',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(!d.ok)throw Error(d.error);if(active)setRows(d.rows);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[]);
  const change=(k,v)=>setForm(f=>({...f,[k]:v,...(k==='market'?{lot_size:sizes[v]}:{})}));
@@ -125,7 +146,7 @@ export default function MyTradeJournal(){
  const field=(k,label,type='number',required=true)=><label key={k}>{label}<input style={input} type={type} required={required} value={form[k]??''} min={type==='number'?(k==='reported_pl'?undefined:k==='lots'||k==='strike'?1:0):undefined} max={k==='date'?today():k==='lots'?10000:undefined} step={type==='number'?(k==='lots'?'1':'0.01'):undefined} onChange={e=>change(k,e.target.value)}/></label>;
  const select=(k,label,options)=><label>{label}<select style={input} value={form[k]} onChange={e=>change(k,e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>;
  return <main style={{padding:16,color:'#172554',background:'#f8fafc'}}>
- <h2>My Trades — Personal Trade Journal</h2>
+ <h2>My Trades — Personal Trade Journal</h2><nav style={{display:'flex',gap:8,marginBottom:12}}>{[['history','My Trades'],['analysis','Trade Analysis']].map(([k,v])=><button key={k} type="button" aria-pressed={journalTab===k} style={{...btn,background:journalTab===k?'#dbeafe':'#fff'}} onClick={()=>setJournalTab(k)}>{v}</button>)}</nav>
  <h3>Daily history</h3><label>Trade date <input type="date" max={today()} value={date} onChange={e=>{setDate(e.target.value);setForm(fresh(e.target.value));}}/></label>
  <div style={{display:'flex',flexWrap:'wrap',alignItems:'end',gap:12,margin:'12px 0'}}><label style={{flex:'1 1 140px'}}>Index filter<select style={input} value={marketFilter} onChange={e=>setMarketFilter(e.target.value)}><option value="ALL">All indices</option><option value="NIFTY">Nifty</option><option value="BANKNIFTY">Bank Nifty</option><option value="SENSEX">Sensex</option></select></label><label style={{flex:'1 1 140px'}}>Option filter<select style={input} value={optionFilter} onChange={e=>setOptionFilter(e.target.value)}><option value="ALL">All options</option><option value="CE">Call (CE)</option><option value="PE">Put (PE)</option></select></label><button type="button" style={btn} onClick={()=>{setMarketFilter('ALL');setOptionFilter('ALL');}}>Clear filters</button></div>
  <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',margin:'12px 0'}}><button type="button" style={{...btn,background:'#1d4ed8',color:'#fff'}} disabled={syncBusy||busy} onClick={syncGroww}>{syncBusy?'Reading Groww…':'Sync & auto-fill from Groww — today'}</button>{sync&& !syncBusy&&<span role="status" style={{fontSize:13}}>Imported {sync.imported??0} · Already saved / skipped {sync.skipped??0}</span>}</div>
@@ -133,6 +154,7 @@ export default function MyTradeJournal(){
  <p role="status" style={{fontSize:13}}>Showing {day.length} of {allDay.length} saved entries. </p>
  {notice&&<p role="status" style={{color:'#15803d'}}>{notice}</p>}{error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
  {busy&&<p role="status">Loading trades…</p>}
+ {journalTab==='analysis'?<TradeAnalysis rows={rows} date={date} marketFilter={marketFilter} optionFilter={optionFilter}/>:<>
  <h4 style={{margin:'12px 0'}}>Saved trades ({day.length})</h4>
  <p style={{fontSize:12}}><span style={{...missedHighlight(1),padding:'2px 6px',borderRadius:4}}>Highlighted missed points / profit</span> = hypothetical additional gain versus the closing premium, not actual loss.</p>
  {highError&&<p role="status" style={{fontSize:13,color:'#92400e'}}>{highError}</p>}
@@ -165,5 +187,6 @@ export default function MyTradeJournal(){
  <p style={{fontSize:13}}>Gross P&amp;L excludes brokerage and taxes. Original entered profit/loss is retained exactly; displayed average entry and points are rounded. Use one row per contract and exit quantity. For multiple partial exits, record each executed quantity as a separate row. Missing exit or closing premium remains pending, never zero. Totals include only rows with known inputs.</p>
  </div>
  {pendingDelete&&<div role="dialog" aria-modal="true" aria-labelledby="delete-trade-title" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(15,23,42,.55)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}><div style={{background:'#fff',padding:20,borderRadius:12,width:'100%',maxWidth:420,color:'#172554'}}><h3 id="delete-trade-title">Delete this trade?</h3><p>{pendingDelete.date} · {pendingDelete.market} {pendingDelete.strike} {pendingDelete.option_type} · {pendingDelete.lots} lot(s)</p><p>This removes only this journal entry from your visible history and prevents automatic re-import and recalculates the daily totals. It does not change your Groww account or paper trades.</p>{error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}<div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button type="button" autoFocus disabled={busy} style={btn} onClick={()=>{setPendingDelete(null);setError('');}}>Cancel</button><button type="button" disabled={busy} style={{...btn,background:'#b91c1c',color:'#fff',borderColor:'#b91c1c'}} onClick={remove}>{busy?'Deleting…':'Confirm delete'}</button></div></div></div>}
+ </>}
  </main>;
 }
