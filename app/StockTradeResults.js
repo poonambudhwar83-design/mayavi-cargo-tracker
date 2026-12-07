@@ -29,18 +29,19 @@ export default function StockTradeResults({ rows, momentum = false, marketLabel 
         <th key={label} scope="col" style={cell}>{label}</th>
       )}</tr></thead>
       <tbody>{rows.map(trade => {
-        const finalHit = momentum ? trade.status === 'TARGET' : Boolean(trade.target2_at) || trade.status === 'T2';
-        const finalAt = momentum ? (finalHit ? trade.closed_at : null) : trade.target2_at;
-        const targets = momentum
+        const singleTarget = momentum || trade.strategy === 'PREDICTIVE' || trade.strategy === 'EARLY';
+        const finalHit = singleTarget ? trade.status === 'TARGET' : Boolean(trade.target2_at) || trade.status === 'T2';
+        const finalAt = singleTarget ? (finalHit ? trade.closed_at : null) : trade.target2_at;
+        const targets = singleTarget
           ? [['Target', trade.target, finalHit, finalAt]]
           : [
             ['T1', trade.target1, Boolean(trade.target1_at) || finalHit, trade.target1_at],
             ['T2', trade.target2, finalHit, finalAt]
           ];
-        return <tr key={trade.id ?? [trade.symbol, trade.trade_day, trade.strategy].join('/')} style={{ borderTop: '1px solid #e2e8f0' }}>
+        return <tr key={[trade.strategy, trade.id ?? [trade.symbol, trade.trade_day].join('/')].join('/')} style={{ borderTop: '1px solid #e2e8f0' }}>
           <th scope="row" style={cell}>
             {marketLabel(trade.symbol)} {trade.strike} {trade.side}
-            <div style={{ fontSize: 12, fontWeight: 400 }}>Expiry {trade.expiry}</div>
+            <div style={{ fontSize: 12, fontWeight: 400 }}>{trade.strategyLabel && trade.strategyLabel + ' · '}Expiry {trade.expiry}</div>
           </th>
           <td style={cell}>
             {trade.entry == null ? '—' : price.format(trade.entry)}
