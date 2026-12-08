@@ -217,6 +217,7 @@ function expectedArrivalLabel(row={}){
   // A physical cargo ARR event always wins over older flight timetable ETA.
   if(row.arrivalIsActual===true||row._partArrivalConfirmed===true)return'';
   if(row.arrivalEstimate!==true)return'';
+  if(digits(row.mawb).startsWith('057')&&row.trackingError)return'LAST SAVED ETA • LIVE TRACKING UNAVAILABLE';
   if(digits(row.mawb).startsWith('098')&&String(row.arrivalTimeSource||'').includes('Air India AWB Tracking View'))return'TRACKING VIEW FLIGHT ETA • CARGO NOT ARRIVED';
   if(digits(row.mawb).startsWith('098')&&row.airIndiaEtaAssignmentConfirmed===false)return'PROVISIONAL FLIGHT SCHEDULE • AWB NOT MANIFESTED';
   if(digits(row.mawb).startsWith('098')){

@@ -152,7 +152,7 @@ async function britishWeightOnly(mawb){
 }
 
 async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSnapshot=null){
-  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
+  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('125-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
   const sql=neon(url);
@@ -190,6 +190,8 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
       if(mawb.startsWith('098-')&&['MANIFESTED','BUILD UP','EXECUTED','ACCEPTED','FREIGHT ON HAND'].includes(tracked.status)&&airIndiaClearableFields.has(key)&&value==='')continue;
       if(mawb.startsWith('160-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
       if(mawb.startsWith('072-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
+      if(['125','157','235','738','932'].includes(mawb.slice(0,3))&&
+        (key==='trackingError'||key==='manualHint')&&value==='')continue;
       delete patch[key];
     }
   }
@@ -534,9 +536,10 @@ function debugText(result={}){
     .filter(Boolean).join(' ');
 }
 
-async function retryCarrierBrowser(track){
+async function retryCarrierBrowser(track,unreadyForm=null){
   const result=await track();
-  if(result?.ok||!/ETXTBSY|EBUSY|Requesting main frame too early|ERR_INSUFFICIENT_RESOURCES/i.test(String(result?.reason||'')))
+  const reason=String(result?.reason||'');
+  if(result?.ok||(!/ETXTBSY|EBUSY|Requesting main frame too early|ERR_INSUFFICIENT_RESOURCES/i.test(reason)&&!unreadyForm?.test(reason)))
     return result;
   // A failed browser attempt closes its instance before opening a fresh one.
   await new Promise(resolve=>setTimeout(resolve,1000));
@@ -648,7 +651,7 @@ async function dedicatedOfficial(mawb,options={}){
   }
   if(mawb.startsWith('607-')) return trackEtihad(mawb);
   if(mawb.startsWith('910-')) return trackOman(mawb,{finalDestination:options?.omanFinalDestination||''});
-  if(mawb.startsWith('932-')) return retryCarrierBrowser(()=>trackVirgin(mawb));
+  if(mawb.startsWith('932-')) return retryCarrierBrowser(()=>trackVirgin(mawb),/^VIRGIN ATLANTIC DOC NO FIELD NOT FOUND$/);
   return {ok:false,skipped:true,reason:'NO DEDICATED OFFICIAL ADAPTER FOR THIS PREFIX'};
 }
 async function browserOfficial(mawb){
@@ -2194,6 +2197,10 @@ async function handle(mawb,fallback={}){
       // manual refresh that can leave two stale 8-piece flight-history rows.
       try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
       catch(e){console.warn('saudia_verified_split_db_save_failed',mawb,e?.message||String(e));}
+    }else if(britishFastPath&&direct?.mawb===mawb&&
+      ((direct.origin&&direct.destination)||direct.flightNo||direct.departureDate||direct.arrivalDate)){
+      try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
+      catch(e){console.warn('ba_movement_save_failed',mawb,String(e?.message||e));}
     }else if((saudiaFastPath&&String(shipment.source||'').includes('SAL complete shipment chronology'))||airIndiaFastPath||qatarFastPath||cathayFastPath||malaysiaFastPath||turkishFastPath||indigoFastPath||klmFastPath||ethiopianFastPath||virginFastPath||vietnamFastPath||kuwaitFastPath||mawb.startsWith('607-')||gulfAirFastPath||flydubaiFastPath||mawb.startsWith('910-')){
       try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
       catch(e){console.log('mobile_tracking_save_error',mawb,e?.message||String(e));}
