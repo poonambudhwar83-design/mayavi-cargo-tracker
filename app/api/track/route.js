@@ -37,6 +37,7 @@ import { trackIndigo } from '../../../lib/indigo.js';
 import { trackAirAsia } from '../../../lib/airAsia.js';
 import { trackKlm } from '../../../lib/klm.js';
 import { trackAirFrance } from '../../../lib/airFrance.js';
+import { preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
 import { trackEthiopian } from '../../../lib/ethiopian.js';
 import { markEthiopianReschedulePending } from '../../../lib/ethiopianReschedule.js';
 import { trackThai } from '../../../lib/thai.js';
@@ -150,7 +151,7 @@ async function britishWeightOnly(mawb){
  return Response.json({...v,serverSaved,liveTracking:true});
 }
 
-async function persistAirIndiaVirginResult(mawb,shipment={}){
+async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSnapshot=null){
   if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
@@ -270,6 +271,8 @@ async function persistAirIndiaVirginResult(mawb,shipment={}){
         updated_at=now(),
         tracking_checked_at=now()
     WHERE awb=${awb}
+      AND (${expectedAirFranceSnapshot}::text IS NULL OR
+        COALESCE(data->>'airFranceLiveVerifiedAt','')=${expectedAirFranceSnapshot}::text)
     RETURNING awb
   `;
   return{saved:Boolean(rows?.length)};
@@ -799,7 +802,7 @@ async function handle(mawb,fallback={}){
   // generic OCR, saved data or unrelated flight lookups.
   if(mawb.startsWith('057-')){
     const direct=await trackAirFrance(mawb);
-    const shipment=direct?.shipment;
+    let shipment=direct?.shipment;
     if(!direct?.ok||shipment?.mawb!==mawb||!shipment.airFranceLiveVerifiedAt||!concrete(shipment)){
       console.warn('air_france_live_failed',mawb,direct?.reason||'NO_VERIFIED_AWB',JSON.stringify(direct?.debug||{}));
       return Response.json({ok:false,mawb,trackingError:direct?.reason||'AIR_FRANCE_LIVE_UNVERIFIED',
@@ -807,7 +810,16 @@ async function handle(mawb,fallback={}){
         debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
     }
     let serverSaved=false;
-    try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
+    try{
+      const saved=await loadStoredTrackingFallback(mawb);
+      const live=shipment;
+      shipment=preserveAirFranceFlightDate(saved,live);
+      serverSaved=(await persistAirIndiaVirginResult(mawb,shipment,saved.airFranceLiveVerifiedAt||'')).saved===true;
+      if(!serverSaved){
+        // A concurrent verified refresh may have advanced the stored movement.
+        shipment=preserveAirFranceFlightDate(await loadStoredTrackingFallback(mawb),live);
+      }
+    }
     catch(e){console.warn('air_france_db_save_failed',mawb,String(e?.message||e));}
     console.log('air_france_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.flightNo||'',shipment.arrivalDate||'',shipment.arrivalTime||'');
     return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
