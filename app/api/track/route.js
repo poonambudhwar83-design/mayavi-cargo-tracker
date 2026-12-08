@@ -531,6 +531,14 @@ function debugText(result={}){
     .filter(Boolean).join(' ');
 }
 
+async function retryCarrierBrowser(track){
+  const result=await track();
+  if(result?.ok||!/ETXTBSY|EBUSY|Requesting main frame too early|ERR_INSUFFICIENT_RESOURCES/i.test(String(result?.reason||'')))
+    return result;
+  // A failed browser attempt closes its instance before opening a fresh one.
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  return track();
+}
 async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
   if(mawb.startsWith('072-')){
@@ -562,8 +570,8 @@ async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('020-')) return trackLufthansa(mawb);
   if(mawb.startsWith('065-')) return {ok:false,skipped:true,reason:'SAUDIA USES DEEP DIRECT TRACK-SHIPMENT READER'};
   if(mawb.startsWith('098-')) return trackAirIndia(mawb);
-  if(mawb.startsWith('125-')) return trackBritishEntry(mawb);
-  if(mawb.startsWith('157-')) return trackQatar(mawb);
+  if(mawb.startsWith('125-')) return retryCarrierBrowser(()=>trackBritishEntry(mawb));
+  if(mawb.startsWith('157-')) return retryCarrierBrowser(()=>trackQatar(mawb));
   if(mawb.startsWith('160-')) return trackCathay(mawb,{fastTerminal:options?.fastTerminal===true});
   if(mawb.startsWith('176-')) return trackEmirates(mawb);
   if(mawb.startsWith('217-')) return trackThai(mawb);
@@ -578,7 +586,7 @@ async function dedicatedOfficial(mawb,options={}){
     return {...official,debug:{...(official?.debug||{}),trackingOneFallback:guest?.debug||null,trackingOneError:guest?.reason||''}};
   }
   if(mawb.startsWith('235-')) {
-    const official=await trackTurkish(mawb);
+    const official=await retryCarrierBrowser(()=>trackTurkish(mawb));
     if(official?.ok)return official;
 
     // Turkish Cargo can present a Press & Hold human-verification screen after
@@ -637,14 +645,7 @@ async function dedicatedOfficial(mawb,options={}){
   }
   if(mawb.startsWith('607-')) return trackEtihad(mawb);
   if(mawb.startsWith('910-')) return trackOman(mawb,{finalDestination:options?.omanFinalDestination||''});
-  if(mawb.startsWith('932-')){
-    let result=await trackVirgin(mawb);
-    if(!result?.ok&&/ETXTBSY|EBUSY/i.test(String(result?.reason||''))){
-      await new Promise(resolve=>setTimeout(resolve,650));
-      result=await trackVirgin(mawb);
-    }
-    return result;
-  }
+  if(mawb.startsWith('932-')) return retryCarrierBrowser(()=>trackVirgin(mawb));
   return {ok:false,skipped:true,reason:'NO DEDICATED OFFICIAL ADAPTER FOR THIS PREFIX'};
 }
 async function browserOfficial(mawb){
