@@ -37,7 +37,7 @@ import { trackIndigo } from '../../../lib/indigo.js';
 import { trackAirAsia } from '../../../lib/airAsia.js';
 import { trackKlm } from '../../../lib/klm.js';
 import { trackAirFrance } from '../../../lib/airFrance.js';
-import { preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
+import { airFranceDelayStatus, preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
 import { trackEthiopian } from '../../../lib/ethiopian.js';
 import { markEthiopianReschedulePending } from '../../../lib/ethiopianReschedule.js';
 import { trackThai } from '../../../lib/thai.js';
@@ -194,6 +194,11 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
         (key==='trackingError'||key==='manualHint')&&value==='')continue;
       delete patch[key];
     }
+  }
+  if(mawb.startsWith('057-')){
+    for(const key of ['mawb','pieces','bags','weight','masterPieces','masterWeight','weightSource'])delete patch[key];
+    patch.trackingError='';
+    patch.manualHint='';
   }
   // AF: refresh explicit final-leg evidence; never retain earlier leg as final departure.
   if(mawb.startsWith('057')&&tracked.airFranceLiveVerifiedAt&&tracked.airFranceFinalLegVerified){
@@ -807,23 +812,34 @@ async function handle(mawb,fallback={}){
     const direct=await trackAirFrance(mawb);
     let shipment=direct?.shipment;
     if(!direct?.ok||shipment?.mawb!==mawb||!shipment.airFranceLiveVerifiedAt||!concrete(shipment)){
+      const savedStatus=airFranceDelayStatus({...await loadStoredTrackingFallback(mawb),mawb});
       console.warn('air_france_live_failed',mawb,direct?.reason||'NO_VERIFIED_AWB',JSON.stringify(direct?.debug||{}));
       return Response.json({ok:false,mawb,trackingError:direct?.reason||'AIR_FRANCE_LIVE_UNVERIFIED',
         officialTracker:direct?.officialTracker||airline.url,liveTracking:false,serverSaved:false,
-        debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
+        ...(savedStatus?{status:savedStatus}:{}),debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
     }
     let serverSaved=false;
     try{
       const saved=await loadStoredTrackingFallback(mawb);
       const live=shipment;
-      shipment=preserveAirFranceFlightDate(saved,live);
+      const reconcile=snapshot=>{
+        const result=preserveAirFranceFlightDate(snapshot,live);
+        for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
+          if(Object.hasOwn(snapshot,key))result[key]=snapshot[key];
+          else if(snapshot.mawb||snapshot.awb)delete result[key];
+        }
+        return result;
+      };
+      shipment=reconcile(saved);
       serverSaved=(await persistAirIndiaVirginResult(mawb,shipment,saved.airFranceLiveVerifiedAt||'')).saved===true;
       if(!serverSaved){
         // A concurrent verified refresh may have advanced the stored movement.
-        shipment=preserveAirFranceFlightDate(await loadStoredTrackingFallback(mawb),live);
+        shipment=reconcile(await loadStoredTrackingFallback(mawb));
       }
     }
     catch(e){console.warn('air_france_db_save_failed',mawb,String(e?.message||e));}
+    const delay=airFranceDelayStatus(shipment);
+    if(delay)shipment={...shipment,status:delay};
     console.log('air_france_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.flightNo||'',shipment.arrivalDate||'',shipment.arrivalTime||'');
     return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { airlineForMawb, CONFIGURED_PREFIXES } from '../lib/airlines.js';
 import { normalizeExportTimesToIst } from '../lib/exportIst.js';
+import { airFranceDelayStatus } from '../lib/airFranceFlightDate.js';
 import { exportDepartureDisplay } from '../lib/exportDeparturePlan.js';
 import { partIdentity, mergePartMail, mergePartCustoms } from '../lib/partMail.js';
 import { confirmedPartArrival, masterKg, partKg } from '../lib/arrivalWeights.js';
@@ -149,6 +150,11 @@ function businessStatus(raw='',timingStatus='',arrivalDate='',mawb='',row={}){
   const via=viaForRow(row).toUpperCase();
   const origin=String(row.origin||'').toUpperCase(),destination=String(row.destination||'').toUpperCase();
   const directDelhi=destination==='DEL'&&!via;
+  if(n.startsWith('057-')){
+    if(row.arrivalIsActual===true)return s.includes('DELIVER')?'DELIVERED':'ARRIVED';
+    const delay=airFranceDelayStatus(row);
+    if(delay)return delay;
+  }
   // A missed Ethiopian final-leg ETA must remain visible as RESCHEDULED,
   // not be collapsed to BOOKED by the generic display mapper.
   if(s.includes('RESCHEDUL'))return'RESCHEDULED';

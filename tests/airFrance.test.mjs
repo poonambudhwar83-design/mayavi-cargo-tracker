@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseKlmLiveJson } from '../lib/klmLive.js';
 import { parseKlmShipmentPageText } from '../lib/klmShipmentPage.js';
-import { preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
+import { airFranceDelayStatus, preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
 
 // Synthetic fixtures only: never stored or returned by the runtime adapter.
 const af='057-12345675', kl='074-12345675';
@@ -56,8 +56,51 @@ test('keeps a new confirmed arrival while retaining the dated final leg',()=>{
   assert.equal(result.status,'ARRIVED');
 });
 
-test('allows rescheduling before actual departure and accepts a new actual final leg',()=>{
-  assert.equal(preserveAirFranceFlightDate({...confirmed,finalDepartureIsActual:false},tomorrow),tomorrow);
-  const actual={...tomorrow,finalDepartureIsActual:true,finalDepartureDate:'2026-12-08'};
-  assert.equal(preserveAirFranceFlightDate(confirmed,actual),actual);
+test('unconfirmed rollover cannot move a booking before departure',()=>{
+  const saved={...confirmed,finalDepartureIsActual:false,status:'BOOKED'};
+  const result=preserveAirFranceFlightDate(saved,tomorrow);
+  assert.equal(result.flightDate,saved.flightDate);
+  assert.equal(result.arrivalDate,saved.arrivalDate);
+});
+
+test('official same-flight rebooking updates both expected dates',()=>{
+  const live={...tomorrow,airFranceOfficialSchedule:true,flightSchedule:[
+    {flightNo:'AF226',destination:'DEL',departureDate:tomorrow.flightDate,flightStatus:'REBOOKED'}
+  ]};
+  const result=preserveAirFranceFlightDate({...confirmed,finalDepartureIsActual:false},live);
+  assert.equal(result.flightDate,live.flightDate);
+  assert.equal(result.arrivalDate,live.arrivalDate);
+});
+
+test('reported actual dates stay fixed across later actual timestamps',()=>{
+  const saved={...confirmed,finalDepartureTime:'21:30',arrivalIsActual:true,status:'ARRIVED'};
+  const live={...tomorrow,finalDepartureIsActual:true,finalDepartureDate:'2026-12-08',
+    finalDepartureTime:'22:00',arrivalIsActual:true,status:'DELIVERED'};
+  const result=preserveAirFranceFlightDate(saved,live);
+  assert.equal(result.finalDepartureDate,saved.finalDepartureDate);
+  assert.equal(result.finalDepartureTime,saved.finalDepartureTime);
+  assert.equal(result.arrivalDate,saved.arrivalDate);
+  assert.equal(result.arrivalTime,saved.arrivalTime);
+  assert.equal(result.status,'DELIVERED');
+});
+
+test('origin departure is transit until confirmed CDG departure, and expiry uses final arrival',()=>{
+  const saved={...confirmed,origin:'JFK',departureIsActual:true,departureOrigin:'JFK',
+    finalDepartureIsActual:false,status:'IN TRANSIT'};
+  assert.equal(airFranceDelayStatus(saved,new Date('2026-12-08T00:30:00Z')),'DELAYED');
+  assert.equal(airFranceDelayStatus(confirmed,new Date('2026-12-08T00:30:00Z')),'');
+  assert.equal(airFranceDelayStatus(confirmed,new Date('2026-12-08T01:01:00Z')),'DELAYED');
+  assert.equal(airFranceDelayStatus({...confirmed,mawb:kl},new Date('2026-12-09T00:00:00Z')),'');
+  assert.equal(airFranceDelayStatus({...confirmed,arrivalIsActual:true},new Date('2026-12-09T00:00:00Z')),'');
+});
+
+test('AF API keeps the actual departure station and ignores estimated DEP events',()=>{
+  const payload={awbNumber:'05712345675',origin:'JFK',destination:'DEL',
+    events:[
+      {eventCode:'DEP',station:'JFK',eventTime:'2026-12-07T18:00:00'},
+      {eventCode:'DEP',station:'CDG',eventTime:'2026-12-08T20:00:00',estimated:true}
+    ]};
+  const result=parseKlmLiveJson(payload,af);
+  assert.equal(result.departureOrigin,'JFK');
+  assert.equal(result.departureDate,'2026-12-07');
 });
