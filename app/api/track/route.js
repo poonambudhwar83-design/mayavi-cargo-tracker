@@ -29,6 +29,7 @@ import { kuwaitPartLoadFromActivity } from '../../../lib/kuwaitPartLoads.js';
 import { kuwaitDatedArrivalEta, applyKuwaitDatedEta } from '../../../lib/kuwaitFlightEta.js';
 import { reconcileKuwaitMasterEvents } from '../../../lib/kuwaitMasterEvents.js';
 import { markKuwaitAircraftDeparture } from '../../../lib/kuwaitAircraftDeparture.js';
+import { trackGulfAirChampHistory } from '../../../lib/gulfAirChampHistory.js';
 import { trackGulfAir } from '../../../lib/gulfAir.js';
 import { trackGulfAirGuest } from '../../../lib/gulfAirTrackingOne.js';
 import { trackGulfAirParcels } from '../../../lib/gulfAirParcels.js';
@@ -553,13 +554,15 @@ async function retryCarrierBrowser(track,unreadyForm=null){
 async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
   if(mawb.startsWith('072-')){
+    const history=await trackGulfAirChampHistory(mawb);
+    if(history.ok)return history;
     const parcels=await trackGulfAirParcels(mawb,{useLicensedApi:false});
     if(parcels.ok)return parcels;
     const official=await trackGulfAir(mawb);
     if(official.ok)return official;
     const guest=await trackGulfAirGuest(mawb);
     if(guest.ok)return guest;
-    const sourceFailures=[options.gulfTrackingMoreReason,parcels.reason,...(official.debug?.sourceErrors||[official.reason])].filter(Boolean);
+    const sourceFailures=[options.gulfTrackingMoreReason,history.reason,parcels.reason,...(official.debug?.sourceErrors||[official.reason])].filter(Boolean);
     return {ok:false,reason:sourceFailures.join(' | ').slice(0,450)||'No verified Gulf cargo data',
       officialTracker:parcels.officialTracker||official.officialTracker,
       manualHint:parcels.manualHint||official.manualHint,
