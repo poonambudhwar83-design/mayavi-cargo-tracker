@@ -152,7 +152,7 @@ async function britishWeightOnly(mawb){
  return Response.json({...v,serverSaved,liveTracking:true});
 }
 
-async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSnapshot=null){
+async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSnapshot=null,airFranceCargo={}){
   if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('125-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
@@ -196,7 +196,10 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
       delete patch[key];
     }
   }
-  if(mawb.startsWith('057-')){
+  const isAirFrance=mawb.startsWith('057-');
+  const airFrancePieces=isAirFrance?airFranceCargo.pieces||'':'';
+  const airFranceWeight=isAirFrance?airFranceCargo.weight||'':'';
+  if(isAirFrance){
     for(const key of ['mawb','pieces','bags','weight','masterPieces','masterWeight','weightSource'])delete patch[key];
     patch.trackingError='';
     patch.manualHint='';
@@ -274,16 +277,25 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
   }
   const rows=await sql`
     UPDATE mayavi_shipments
-    SET data=data || ${JSON.stringify(patch)}::jsonb,
+    SET data=data || ${JSON.stringify(patch)}::jsonb
+        || CASE WHEN ${airFrancePieces}::text <> '' AND
+            COALESCE(NULLIF(BTRIM(data->>'pieces'),''),NULLIF(BTRIM(data->>'bags'),''),
+              NULLIF(BTRIM(data->>'masterPieces'),'')) IS NULL
+          THEN jsonb_build_object('pieces',${airFrancePieces}::text,'bags',${airFrancePieces}::text)
+          ELSE '{}'::jsonb END
+        || CASE WHEN ${airFranceWeight}::text <> '' AND
+            COALESCE(NULLIF(BTRIM(data->>'weight'),''),NULLIF(BTRIM(data->>'masterWeight'),'')) IS NULL
+          THEN jsonb_build_object('weight',${airFranceWeight}::text)
+          ELSE '{}'::jsonb END,
         version=version+1,
         updated_at=now(),
         tracking_checked_at=now()
     WHERE awb=${awb}
       AND (${expectedAirFranceSnapshot}::text IS NULL OR
         COALESCE(data->>'airFranceLiveVerifiedAt','')=${expectedAirFranceSnapshot}::text)
-    RETURNING awb
+    RETURNING awb, CASE WHEN ${isAirFrance}::boolean THEN data END AS data
   `;
-  return{saved:Boolean(rows?.length)};
+  return{saved:Boolean(rows?.length),data:rows?.[0]?.data};
 }
 
 
@@ -823,17 +835,38 @@ async function handle(mawb,fallback={}){
     try{
       const saved=await loadStoredTrackingFallback(mawb);
       const live=prepareAirFranceTracking(shipment);
+      const pieces=Number(live.pieces||live.bags);
+      const weight=Number(live.weight);
+      const cargo={
+        pieces:Number.isInteger(pieces)&&pieces>0?String(pieces):'',
+        weight:Number.isFinite(weight)&&weight>0?String(weight):''
+      };
       const reconcile=snapshot=>{
         const result=preserveAirFranceFlightDate(snapshot,live);
         for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
           if(Object.hasOwn(snapshot,key))result[key]=snapshot[key];
           else if(snapshot.mawb||snapshot.awb)delete result[key];
         }
+        // Use positive, verified master totals to fill gaps in the saved cargo fields.
+        const blank=value=>value==null||String(value).trim()==='';
+        if(cargo.pieces&&[snapshot.pieces,snapshot.bags,snapshot.masterPieces].every(blank)){
+          result.pieces=cargo.pieces;
+          result.bags=cargo.pieces;
+        }
+        if(cargo.weight&&[snapshot.weight,snapshot.masterWeight].every(blank)){
+          result.weight=cargo.weight;
+        }
         return result;
       };
       shipment=reconcile(saved);
-      serverSaved=(await persistAirIndiaVirginResult(mawb,shipment,saved.airFranceLiveVerifiedAt||'')).saved===true;
-      if(!serverSaved){
+      const persisted=await persistAirIndiaVirginResult(mawb,shipment,saved.airFranceLiveVerifiedAt||'',cargo);
+      serverSaved=persisted.saved===true;
+      if(serverSaved){
+        for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
+          if(Object.hasOwn(persisted.data,key))shipment[key]=persisted.data[key];
+          else delete shipment[key];
+        }
+      }else{
         // A concurrent verified refresh may have advanced the stored movement.
         shipment=reconcile(await loadStoredTrackingFallback(mawb));
       }
