@@ -341,3 +341,12 @@ assert.ok(cronSettings.crons.some(r=>r.path==='/api/cron/jepo-branches'&&r.sched
   'JEPO must run on its user-requested one-hour interval.');
 
 console.log('Gulf Air ParcelsApp checks passed: AWB verification, booked destination, weight, transit vs actual arrival.');
+
+const aircraftOnly=parseGulfAirParcelsApi({results:[{tracking_number:'072-74374322',shipment:{
+  fromAirport:'BAH',toAirport:'DEL',pieces:33,weight:775,
+  flight_legs:[{flight_number:'GF130',destination:'DEL',actual_arrival:'2026-10-27T10:20:00Z'}]
+}}]},'072-74374322');
+assert.equal(aircraftOnly.ok,true);
+assert.equal(aircraftOnly.shipment.aircraftArrivalTime,'15:50');
+assert.equal(aircraftOnly.shipment.arrivalIsActual,false);
+assert.equal(aircraftOnly.shipment.arrivalTime,'');
