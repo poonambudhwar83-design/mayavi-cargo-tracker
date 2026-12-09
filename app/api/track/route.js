@@ -29,7 +29,7 @@ import { kuwaitPartLoadFromActivity } from '../../../lib/kuwaitPartLoads.js';
 import { kuwaitDatedArrivalEta, applyKuwaitDatedEta } from '../../../lib/kuwaitFlightEta.js';
 import { reconcileKuwaitMasterEvents } from '../../../lib/kuwaitMasterEvents.js';
 import { markKuwaitAircraftDeparture } from '../../../lib/kuwaitAircraftDeparture.js';
-import { trackGulfAirChampHistory } from '../../../lib/gulfAirChampHistory.js';
+import { preserveGulfChampArrival, trackGulfAirChampHistory } from '../../../lib/gulfAirChampHistory.js';
 import { trackGulfAir } from '../../../lib/gulfAir.js';
 import { trackGulfAirGuest } from '../../../lib/gulfAirTrackingOne.js';
 import { trackGulfAirParcels } from '../../../lib/gulfAirParcels.js';
@@ -2209,9 +2209,10 @@ async function handle(mawb,fallback={}){
   }
 
   if(gulfAirFastPath&&directResult?.ok){
+    shipment=preserveGulfChampArrival(savedGulf,shipment);
     const savedFinal=savedGulf.arrivalIsActual===true||['ARRIVED','DELIVERED'].includes(savedGulf.status);
     const savedSplit=savedGulf.isPartLoad===true||savedGulf.partLoad===true||savedGulf.partShipments?.length>1;
-    if((savedFinal&&shipment.arrivalIsActual!==true)||(savedGulf.status==='DELIVERED'&&shipment.status!=='DELIVERED')||
+    if((savedFinal&&shipment.arrivalIsActual!==true&&!shipment.previouslyVerifiedGulfArrival)||(savedGulf.status==='DELIVERED'&&shipment.status!=='DELIVERED')||
       (savedSplit&&!shipment.partShipments?.length)){
       return Response.json({ok:false,version:VERSION,mawb,
         trackingError:'Gulf Air providers returned incomplete movement details. Previously verified tracking is retained.'},{status:503});

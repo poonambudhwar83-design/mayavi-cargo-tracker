@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseGulfAirChampHistory} from '../lib/gulfAirChampHistory.js';
+import {parseGulfAirChampHistory,preserveGulfChampArrival} from '../lib/gulfAirChampHistory.js';
 
 const now=new Date('2026-12-09T12:00:00Z');
 const row=(...cells)=>'<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
@@ -19,6 +19,12 @@ test('published CHAMP split layout keeps 55 physical pieces and deduplicates dep
   assert.equal(result.pieces,'55');
   assert.equal(Number(result.weight),1260);
   assert.equal(result.shipmentEvents.length,3);
+  const stored={destination:'DEL',pieces:55,weight:1260,status:'ARRIVED',arrivalDate:'2026-11-05',arrivalIsActual:true};
+  const refreshed=preserveGulfChampArrival(stored,result);
+  assert.equal(refreshed.arrivalIsActual,true);
+  assert.equal(refreshed.arrivalDate,'2026-11-05');
+  assert.equal(refreshed.partShipments.length,2);
+  assert.equal(preserveGulfChampArrival({...stored,pieces:99},result).arrivalIsActual,false);
   assert.deepEqual(result.partShipments.map(p=>[p.flightNo,p.pieces,p.weight]),[['GF130',24,550],['GF134',31,710]]);
 });
 
