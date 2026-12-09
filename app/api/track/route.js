@@ -37,7 +37,7 @@ import { trackIndigo } from '../../../lib/indigo.js';
 import { trackAirAsia } from '../../../lib/airAsia.js';
 import { trackKlm } from '../../../lib/klm.js';
 import { trackAirFrance } from '../../../lib/airFrance.js';
-import { airFranceDelayStatus, preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
+import { airFranceDelayStatus, prepareAirFranceTracking, preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
 import { trackEthiopian } from '../../../lib/ethiopian.js';
 import { markEthiopianReschedulePending } from '../../../lib/ethiopianReschedule.js';
 import { trackThai } from '../../../lib/thai.js';
@@ -821,7 +821,7 @@ async function handle(mawb,fallback={}){
     let serverSaved=false;
     try{
       const saved=await loadStoredTrackingFallback(mawb);
-      const live=shipment;
+      const live=prepareAirFranceTracking(shipment);
       const reconcile=snapshot=>{
         const result=preserveAirFranceFlightDate(snapshot,live);
         for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
