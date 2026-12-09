@@ -74,7 +74,7 @@ assert.ok(gulfCron.includes('readableGulfFailure(cause)'),
 const trackCode=readFileSync('app/api/track/route.js','utf8');
 const guestCode=readFileSync('lib/gulfAirTrackingOne.js','utf8');
 const flightCode=readFileSync('lib/flightStatusSnapshot.js','utf8');
-assert.ok(trackCode.indexOf('const parcels=await trackGulfAirParcels(mawb)')<trackCode.indexOf('const official=await trackGulfAir(mawb)'));
+assert.ok(trackCode.indexOf('const parcels=await trackGulfAirParcels(mawb,{useLicensedApi:false})')<trackCode.indexOf('const official=await trackGulfAir(mawb)'));
 assert.ok(trackCode.includes('const primary=await trackWithTrackingMore(mawb,airline)'));
 assert.ok(guestCode.includes("res.headers.get('retry-after')"));
 assert.ok(gulfCron.includes('preferActualArrival:true'));

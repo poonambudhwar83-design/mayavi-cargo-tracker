@@ -553,7 +553,7 @@ async function retryCarrierBrowser(track,unreadyForm=null){
 async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
   if(mawb.startsWith('072-')){
-    const parcels=await trackGulfAirParcels(mawb);
+    const parcels=await trackGulfAirParcels(mawb,{useLicensedApi:false});
     if(parcels.ok)return parcels;
     const official=await trackGulfAir(mawb);
     if(official.ok)return official;
