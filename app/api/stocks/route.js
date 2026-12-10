@@ -1,3 +1,4 @@
+import {completedCandleMomentum} from '../../../lib/stocksCandleMomentum.mjs';
 import { earlyEntryWatch } from '../../../lib/stocksMomentum.mjs';
 import { activeStockMarkets } from '../../../lib/stocksMarkets.mjs';
 import {mayaviEntryQuality} from '../../../lib/stocksMayaviQuality.mjs';
@@ -543,15 +544,14 @@ const research={higherTrend,h9,h21,setups,checks:researchChecks,futures,side:res
 const available=(...v)=>v.every(x=>x!==null&&x!==undefined);
 const scoreItem=(label,ce,pe,known=true)=>({label,max:10,available:Boolean(known),ce:known?ce:0,pe:known?pe:0});
 const trend5=checks[0], trend15=higherTrend, futureKnown=futures.available&&futures.fresh&&futures.vwap!==null&&futures.direction!==null;
-const [candleOpen,candleHigh,candleLow,candleClose]=last?.slice(1,5)||[];
-const candleRange=candleHigh-candleLow;
-const candleBody=candleClose-candleOpen;
-const candleKnown=candleFresh&&[candleOpen,candleHigh,candleLow,candleClose].every(Number.isFinite)&&
- candleRange>0&&Math.min(candleOpen,candleClose)>=candleLow&&Math.max(candleOpen,candleClose)<=candleHigh;
+const sessionStart=Date.parse(today+'T09:15:00+05:30');
+const candleScores=[5,15,60].map(minutes=>{
+ const candle=completedCandleMomentum(todayClosed,sessionStart,now,minutes);
+ const interval=minutes===60?'1h':minutes+'m';
+ return scoreItem('Completed '+interval+' candle momentum',candle.ce?10:0,candle.pe?10:0,candleFresh&&candle.known);
+});
 const scoreItems=[
-scoreItem('Completed 5m candle momentum',
- candleBody>=candleRange/2&&candleClose>=candleHigh-candleRange/4?10:0,
- -candleBody>=candleRange/2&&candleClose<=candleLow+candleRange/4?10:0,candleKnown),
+...candleScores,
 scoreItem('Price action / breakout',setups.ce?10:0,setups.pe?10:0,todayClosed.length>=3&&triggerHigh!==null),
 scoreItem('5m and 15m trend',(trend5.ce?5:0)+(trend15==='BULLISH'?5:0),(trend5.pe?5:0)+(trend15==='BEARISH'?5:0),available(e9,e21)&&trend15!=='UNAVAILABLE'),
 scoreItem('Futures VWAP',futures.direction==='BULLISH'?10:0,futures.direction==='BEARISH'?10:0,futureKnown),
@@ -698,7 +698,7 @@ if(zeroNifty&&paperAvailable&&!cron){try{
 
 const precision=precisionResearchV3({rows:closed,sessionRows:todayClosed,futures,signal,scores,leg:leg||{},fresh:candleFresh,aligned:indexAligned});
 // Immutable experimental verdict attached to new baseline paper entries; no changes to entry or exits.
-const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision,scoreModel:'equal-weight-candle-v2'}}:signal;
+const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision,scoreModel:'equal-weight-multitimeframe-v3'}}:signal;
 let paperRecording={status:paperAvailable?'WAIT':'UNAVAILABLE',position:null,reason:paperError};
 if(paperAvailable){try{
  if(paperActive){const observedLeg=paperLeg||(paperActive.contract_key?{key:paperActive.contract_key}:null);if(observedLeg&&!paperLeg)await enrich(exchange,observedLeg);await observePaper(sql,paperUser,paperActive,observedLeg,paperActive.expiry_text,mins,candleFresh&&indexAligned&&last?{close:last[4],completedAt:Date.parse(last[0])+300000}:null);}
