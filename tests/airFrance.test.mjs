@@ -238,6 +238,34 @@ test('Tracking One cargo counts distinguish partial arrival from actual complete
   assert.equal(reported(10).actualArrivalTimeZone,'IST');
 });
 
+test('Tracking One authenticated API uses the documented endpoint and reads cargo milestones',async t=>{
+  const before=process.env.TRACKING_ONE_API_KEY;
+  process.env.TRACKING_ONE_API_KEY='fixture-token';
+  t.after(()=>{
+    if(before===undefined)delete process.env.TRACKING_ONE_API_KEY;
+    else process.env.TRACKING_ONE_API_KEY=before;
+  });
+  const mock=t.mock.method(globalThis,'fetch',async ()=>Response.json({success:true,statusCode:'OK',shipment:{
+    ...guestRecord,carrier:{code:'AF'},status:'ARRIVED',locations:[{id:'destination-1',iata:'DEL'}],
+    events:[
+      {code:'DEP',location:'CDG',dateTime:{actual:'2026-12-07T22:15:00+01:00'},
+        arrival:{location:'destination-1'},transport:{number:'AF226'}},
+      {code:'RCF',location:'destination-1',dateTime:{actual:'2026-12-08T10:50:00+05:30'},
+        transport:{number:'AF226'},cargo:{pieces:4}}
+    ]
+  }}));
+  const result=await trackAirFranceGuest(af);
+  const [url,options]=mock.mock.calls[0].arguments;
+  assert.equal(url,'https://api.tracking.one/v1/shipments/air?number='+af);
+  assert.equal(options.headers.authorization,'Bearer fixture-token');
+  assert.equal(result.debug.access,'authenticated');
+  const prepared=prepareAirFranceTracking(result.shipment);
+  assert.equal(prepared.status,'PART ARRIVED');
+  assert.equal(prepared.finalDepartureIsActual,true);
+  assert.equal(prepared.arrivedPieces,'4');
+  assert.equal(prepared.remainingPieces,'6');
+});
+
 test('Tracking One honors Retry-After when the guest service rate limits the request',async t=>{
   const mock=t.mock.method(globalThis,'fetch',async ()=>new Response(null,{
     status:429,headers:{'retry-after':'30'}
