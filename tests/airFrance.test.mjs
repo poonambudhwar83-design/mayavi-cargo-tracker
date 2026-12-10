@@ -1,3 +1,4 @@
+import { applyKlmProgressDetails } from '../lib/klmProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseKlmLiveJson } from '../lib/klmLive.js';
@@ -275,4 +276,51 @@ test('Tracking One honors Retry-After when the guest service rate limits the req
   const deferred=await trackAirFranceGuest(af);
   assert.match(deferred.reason,/cooldown/);
   assert.equal(mock.mock.calls.length,1);
+});
+
+
+test('myCargo station view keeps estimates separate from cargo milestones and reads master totals',()=>{
+  const page=`JFK ✈ DEL
+EN ROUTE  OK ON SCHEDULE  ${af}
+Shipment details
+Express courier
+27 pcs, 928 kg, 4.76 m³
+Flight schedule
+JFK - CDG ✈ AF0007 09 DEC 21:30 - 10 DEC 10:50 27 pieces CONFIRMED
+CDG - DEL ✈ AF0226 12 DEC 10:35 - 12 DEC 23:30 27 pieces CONFIRMED
+Progress details
+Station view
+List view
+JFK ACCEPTED 27 pcs 09 DEC 19:15
+DEPARTED 27 pcs Estimated: 09 DEC 21:30 (AF0007)
+CDG ARRIVAL 27 pcs Estimated: 10 DEC 10:50 (AF0007)
+DEPARTED 27 pcs Estimated: 12 DEC 10:35 (AF0226)
+DEL ARRIVAL 27 pcs Estimated: 12 DEC 23:30 (AF226)
+NOTIFIED 27 pcs Expected`;
+  const details=parseKlmShipmentPageText(page,af);
+  assert.equal(details.pieces,'27');
+  assert.equal(details.weight,'928');
+  assert.equal(details.flightSchedule.length,2);
+  assert.equal(details.flightSchedule[1].departureDate.slice(5),'12-12');
+  const station=prepareAirFranceTracking(applyKlmProgressDetails(details,'',page));
+  const list=prepareAirFranceTracking(applyKlmProgressDetails(details,
+    'Progress details 09 DEC 19:15 JFK RCS',page));
+  for(const tracked of [station,list]){
+    assert.equal(tracked.status,'IN TRANSIT');
+    assert.equal(tracked.currentLocation,'JFK');
+    assert.equal(Boolean(tracked.finalDepartureIsActual),false);
+    assert.equal(Boolean(tracked.departureIsActual),false);
+    assert.equal(tracked.arrivalIsActual,false);
+    assert.equal(tracked.scheduledArrivalDate.slice(5),'12-12');
+    assert.equal(tracked.scheduledArrivalTime,'23:30');
+    assert.equal(tracked.scheduledArrivalTimeZone,'IST');
+  }
+  const actual=page.replace('Estimated: 12 DEC 10:35 (AF0226)','Actual: 12 DEC 10:39 (AF226)');
+  const departed=prepareAirFranceTracking(applyKlmProgressDetails(details,'',actual));
+  assert.equal(departed.status,'DEPARTED');
+  assert.equal(departed.finalDepartureIsActual,true);
+  const unrelatedEta=page.replace('12 DEC 23:30 (AF226)','14 DEC 23:30 (AF999)');
+  const unchanged=applyKlmProgressDetails(details,'',unrelatedEta);
+  assert.equal(unchanged.scheduledArrivalDate,details.scheduledArrivalDate);
+  assert.equal(parseKlmShipmentPageText(page.replace(af,kl)+'\n'+af,af),null);
 });
