@@ -541,19 +541,19 @@ const researchDirection=allReady?['ce','pe'].find(k=>researchChecks.every(x=>x[k
 const research={higherTrend,h9,h21,setups,checks:researchChecks,futures,side:researchDirection?.toUpperCase()||'WAIT',strategy:researchDirection?setups[researchDirection]:null};
 
 const available=(...v)=>v.every(x=>x!==null&&x!==undefined);
-const scoreItem=(label,max,ce,pe,known=true)=>({label,max,available:Boolean(known),ce:known?ce:0,pe:known?pe:0});
+const scoreItem=(label,ce,pe,known=true)=>({label,max:10,available:Boolean(known),ce:known?ce:0,pe:known?pe:0});
 const trend5=checks[0], trend15=higherTrend, futureKnown=futures.available&&futures.fresh&&futures.vwap!==null&&futures.direction!==null;
 const breakdown=[
-scoreItem('Price action / breakout',20,setups.ce?20:0,setups.pe?20:0,todayClosed.length>=3&&triggerHigh!==null),
-scoreItem('5m and 15m trend',15,(trend5.ce?7:0)+(trend15==='BULLISH'?8:0),(trend5.pe?7:0)+(trend15==='BEARISH'?8:0),available(e9,e21)&&trend15!=='UNAVAILABLE'),
-scoreItem('Futures VWAP',15,futures.direction==='BULLISH'?15:0,futures.direction==='BEARISH'?15:0,futureKnown),
-scoreItem('EMA 9 / 21 / 50',10,(trend5.ce?5:0)+(e21>tech.ema50?5:0),(trend5.pe?5:0)+(e21<tech.ema50?5:0),available(e9,e21,tech.ema50)),
-scoreItem('ATM OI change',10,checks[3].ce?10:0,checks[3].pe?10:0,available(cchg,pchg)),
-scoreItem('Supertrend',10,checks[6].ce?10:0,checks[6].pe?10:0,available(tech.supertrendDirection)),
-scoreItem('RSI',5,checks[1].ce?5:0,checks[1].pe?5:0,available(r)),
-scoreItem('MACD',5,checks[5].ce?5:0,checks[5].pe?5:0,available(tech.macdHist)),
-scoreItem('PCR',5,checks[4].ce?5:0,checks[4].pe?5:0,available(pcr)),
-scoreItem('Futures volume confirmation',5,futures.direction==='BULLISH'&&futures.volumeRatio>=1.2?5:0,futures.direction==='BEARISH'&&futures.volumeRatio>=1.2?5:0,futureKnown&&available(futures.volumeRatio))
+scoreItem('Price action / breakout',setups.ce?10:0,setups.pe?10:0,todayClosed.length>=3&&triggerHigh!==null),
+scoreItem('5m and 15m trend',(trend5.ce?5:0)+(trend15==='BULLISH'?5:0),(trend5.pe?5:0)+(trend15==='BEARISH'?5:0),available(e9,e21)&&trend15!=='UNAVAILABLE'),
+scoreItem('Futures VWAP',futures.direction==='BULLISH'?10:0,futures.direction==='BEARISH'?10:0,futureKnown),
+scoreItem('EMA 9 / 21 / 50',(trend5.ce?5:0)+(e21>tech.ema50?5:0),(trend5.pe?5:0)+(e21<tech.ema50?5:0),available(e9,e21,tech.ema50)),
+scoreItem('ATM OI change',checks[3].ce?10:0,checks[3].pe?10:0,available(cchg,pchg)),
+scoreItem('Supertrend',checks[6].ce?10:0,checks[6].pe?10:0,available(tech.supertrendDirection)),
+scoreItem('RSI',checks[1].ce?10:0,checks[1].pe?10:0,available(r)),
+scoreItem('MACD',checks[5].ce?10:0,checks[5].pe?10:0,available(tech.macdHist)),
+scoreItem('PCR',checks[4].ce?10:0,checks[4].pe?10:0,available(pcr)),
+scoreItem('Futures volume confirmation',futures.direction==='BULLISH'&&futures.volumeRatio>=1.2?10:0,futures.direction==='BEARISH'&&futures.volumeRatio>=1.2?10:0,futureKnown&&available(futures.volumeRatio))
 ];
 const scores={ce:breakdown.reduce((a,x)=>a+x.ce,0),pe:breakdown.reduce((a,x)=>a+x.pe,0)};
 const best=scores.ce>scores.pe?'ce':scores.pe>scores.ce?'pe':null;
@@ -582,7 +582,7 @@ const gates=[
 const mayaviQuality=mayaviEntryQuality({side:best,setup:best?setups[best]:null,sessionRows:todayClosed,openingHigh,openingLow,triggerHigh,triggerLow,atr,spot,indexLtp,ema9:e9,scoreMargin:Math.abs(scores.ce-scores.pe),entry,bid:leg?.bid,stop,target1,target2:target,quoteTime:qt});
 gates.push(...mayaviQuality.gates);
 const weighted={scores,score,side:best?.toUpperCase()||'NEUTRAL',tier,breakdown,gates,mayaviQuality,availablePoints:breakdown.filter(x=>x.available).reduce((a,x)=>a+x.max,0)};
-let signal={side:'WAIT',reason:score<75?'Weighted score below 75/100.':!best?'Directional scores tied.':'Entry blocked: '+gates.filter(x=>!x.ok).map(x=>x.label).join('; ')+'.'};
+let signal={side:'WAIT',reason:score<75?'Setup score below 75/100.':!best?'Directional scores tied.':'Entry blocked: '+gates.filter(x=>!x.ok).map(x=>x.label).join('; ')+'.'};
 if(best&&score>=75&&gates.every(x=>x.ok)){const direction=best.toUpperCase();signal={side:direction,strike:atm.strike,key:leg.key,entry,stop,target,target1,score,tier,pattern:setups[best],spotStop,technicalPlan:{...technicalPlan,mayaviQuality},quoteTime:new Date(qt).toISOString(),reason:'TECH V3 + MAYAVI V4 QUALITY '+score+'/100; '+setups[best]+'. '+technicalPlan.reason+' T2 reward/risk '+technicalPlan.rr.toFixed(2)+'; trail after T1; gross excluding costs.'};}
 // Show a non-executable planning scenario only for a favorable directional score.
 // Never substitute last traded price for executable ask; mandatory entry gates are unchanged.
@@ -684,7 +684,7 @@ if(zeroNifty&&paperAvailable&&!cron){try{
 
 const precision=precisionResearchV3({rows:closed,sessionRows:todayClosed,futures,signal,scores,leg:leg||{},fresh:candleFresh,aligned:indexAligned});
 // Immutable experimental verdict attached to new baseline paper entries; no changes to entry or exits.
-const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision}}:signal;
+const precisionTaggedSignal=['CE','PE'].includes(signal.side)?{...signal,technicalPlan:{...signal.technicalPlan,precisionResearch:precision,scoreModel:'equal-weight-v1'}}:signal;
 let paperRecording={status:paperAvailable?'WAIT':'UNAVAILABLE',position:null,reason:paperError};
 if(paperAvailable){try{
  if(paperActive){const observedLeg=paperLeg||(paperActive.contract_key?{key:paperActive.contract_key}:null);if(observedLeg&&!paperLeg)await enrich(exchange,observedLeg);await observePaper(sql,paperUser,paperActive,observedLeg,paperActive.expiry_text,mins,candleFresh&&indexAligned&&last?{close:last[4],completedAt:Date.parse(last[0])+300000}:null);}
