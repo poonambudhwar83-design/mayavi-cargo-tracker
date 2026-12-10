@@ -212,8 +212,8 @@ assert.ok(apiSource.includes('selectImportProfitRows(data,awb,month,currentProfi
 assert.ok(apiSource.includes('for(const physical of physicalRows)'));
 // Each split row, including the only currently manifested part, retains its
 // own real weight and independently saved duty.
-assert.ok(apiSource.includes('weight:isPart?physical.weight:totalWeight(data)'));
-assert.ok(apiSource.includes('bags:isPart?physical.bags:totalBags(data)'));
+assert.ok(apiSource.includes('weight:isPart||physical.combinedEmiratesPartKeys?physical.weight:totalWeight(data)'));
+assert.ok(apiSource.includes('bags:isPart||physical.combinedEmiratesPartKeys?physical.bags:totalBags(data)'));
 assert.ok(apiSource.includes('mayavi_import_profit_part_duty'));
 assert.ok(apiSource.includes('PRIMARY KEY (awb,part_key)'));
 assert.ok(apiSource.includes('physicalImportProfitRows(shipment.data||{},awb)'));
