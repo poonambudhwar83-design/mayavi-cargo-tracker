@@ -4,6 +4,7 @@ import { parseKlmLiveJson } from '../lib/klmLive.js';
 import { parseKlmShipmentPageText } from '../lib/klmShipmentPage.js';
 import { airFranceDelayStatus, prepareAirFranceTracking, preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
 
+import { parseAirFranceTrackingMore, trackAirFranceTrackingMore } from '../lib/airFranceTrackingMore.js';
 import { safeAirlineMovementPatch } from '../lib/activeAirlineCron.js';
 
 // Synthetic fixtures only: never stored or returned by the runtime adapter.
@@ -198,4 +199,57 @@ test('cron rejects unverified or older AF data and preserves arrival and master 
   const missing=safeAirlineMovementPatch({mawb:af},{...tomorrow,pieces:'10',weight:'42'});
   assert.equal(missing.pieces,'10');
   assert.equal(missing.weight,'42');
+});
+
+const trackingMoreRecord = {
+  awb_number:af,awb_status:'transit',origin:'JFK',destination:'DEL',piece:'10',weight:'120.5',
+  flight_info_new:[
+    {flight_number:'AF007',depart_station:'JFK',arrival_station:'CDG',
+      plan_depart_time:'2026-12-07 08:00',plan_arrival_time:'2026-12-07 19:00'},
+    {flight_number:'AF226',depart_station:'CDG',arrival_station:'DEL',
+      plan_depart_time:'2026-12-07 22:00',plan_arrival_time:'2026-12-08 10:30',
+      arrival_time:'2026-12-08 10:20'}
+  ],
+  track_info:[
+    {station:'CDG',checkpoint_substatus:'RCF',actual_date:'2026-12-07 19:20',piece:'10'},
+    {station:'CDG',checkpoint_substatus:'DEP',plan_date:'2026-12-07 22:00',flight_number:'AF226'}
+  ]
+};
+
+test('TrackingMore must match the requested 057 AWB and rejects pending data',()=>{
+  assert.equal(parseAirFranceTrackingMore({...trackingMoreRecord,awb_number:'057-12345686'},af),null);
+  assert.equal(parseAirFranceTrackingMore({...trackingMoreRecord,awb_status:'pending'},af),null);
+  const s=prepareAirFranceTracking(parseAirFranceTrackingMore(trackingMoreRecord,af));
+  assert.equal(s.pieces,'10');
+  assert.equal(s.weight,'120.5');
+  assert.equal(s.status,'IN TRANSIT');
+  assert.equal(s.arrivalTime,'10:30');
+  assert.equal(s.arrivalIsActual,false);
+});
+
+test('TrackingMore station milestones distinguish partial and complete destination arrival',()=>{
+  const reported=piece=>prepareAirFranceTracking(parseAirFranceTrackingMore({
+    ...trackingMoreRecord,
+    track_info:[...trackingMoreRecord.track_info,
+      {station:'CDG',checkpoint_substatus:'DEP',flight_number:'AF226',actual_date:'2026-12-07 22:15'},
+      {station:'DEL',checkpoint_substatus:'RCF',flight_number:'AF226',actual_date:'2026-12-08 10:50',piece}
+    ]
+  },af));
+  const partial=reported('4');
+  assert.equal(partial.finalDepartureIsActual,true);
+  assert.equal(partial.status,'PART ARRIVED');
+  assert.equal(partial.remainingPieces,'6');
+  const arrived=reported('10');
+  assert.equal(arrived.status,'ARRIVED');
+  assert.equal(arrived.actualArrivalTime,'10:50');
+  assert.equal(arrived.actualArrivalTimeZone,'IST');
+});
+
+test('TrackingMore v4 rejects another AWB even when the API returns success',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async ()=>Response.json({
+    meta:{code:200},data:{success:[{...trackingMoreRecord,awb_number:'057-12345686'}]}
+  }));
+  const result=await trackAirFranceTrackingMore(af,'fixture');
+  assert.equal(result.ok,false);
+  assert.equal(mock.mock.calls.length,1);
 });

@@ -819,7 +819,7 @@ async function handle(mawb,fallback={}){
       screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false});
   }
 
-  // AF 057 uses its own bounded live-only request. Never fall through to
+  // AF 057 uses TrackingMore first, then direct AFKLM. Never fall through to
   // generic OCR, saved data or unrelated flight lookups.
   if(mawb.startsWith('057-')){
     const direct=await trackAirFrance(mawb);
@@ -881,7 +881,8 @@ async function handle(mawb,fallback={}){
       arrivedPieces:shipment.arrivedPieces,remainingPieces:shipment.remainingPieces,
       source:shipment.source,serverSaved
     }));
-    return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
+    return Response.json({ok:true,version:VERSION,
+      provider:direct.debug?.mode==='trackingmore-awb-v4'?'TrackingMore Air France Cargo':'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
       verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
   }
