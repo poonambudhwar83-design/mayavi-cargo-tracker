@@ -350,3 +350,33 @@ test('ParcelsApp AF fallback requires an exact AWB and uses actual cargo events'
   assert.equal(departed.status,'DEPARTED');
   assert.equal(departed.finalDepartureTime,'15:10');
 });
+
+test('AFKLM Cargo Service uses its documented OAuth and v2 shipment endpoints', async t => {
+  const {trackAirFranceCargoService,parseAfklmCargoService}=await import('../lib/airFranceCargoService.js');
+  const payload={Shipments:[{Shipment:{AirWaybillNumber:af,ShipmentStage:{Phase:'EN_ROUTE'},
+    OriginDestination:{DepartureLocation:'JFK',ArrivalLocation:'DEL'}},Milestones:{Events:[
+    {EventCode:'FWB',TotalPieceCount:27,TotalGrossWeight:{Value:928,Unit:'KG'}},
+    {EventCode:'DEP',EventLocation:'CDG',ArrivalLocation:'DEL',TransportIdentifier:'AF0226',
+      TotalPieceCount:27,EventActualTime:'2026-12-12T10:39:00+01:00'},
+    {EventCode:'ARR',EventLocation:'DEL',TotalPieceCount:8}
+  ]}}]};
+  assert.equal(parseAfklmCargoService(payload,'057-12345678'),null);
+  const mock=t.mock.method(globalThis,'fetch',async url => String(url).includes('/oauth/token')
+    ?Response.json({access_token:'test-access-token'}):Response.json(payload));
+  const result=await trackAirFranceCargoService(af,{
+    AFKLM_CARGO_CLIENT_ID:'test-user',AFKLM_CARGO_CLIENT_SECRET:'test-secret'
+  });
+  assert.equal(result.ok,true);
+  const [[oauth,tokenRequest],[endpoint,shipmentRequest]]=mock.mock.calls.map(call=>call.arguments);
+  assert.equal(oauth,'https://api.airfranceklm.com/authempl/oauth/token');
+  assert.equal(tokenRequest.body,'grant_type=client_credentials');
+  assert.equal(new URL(endpoint).pathname,'/cargo/tracking/v2/shipments/'+af);
+  assert.equal(new URL(endpoint).searchParams.get('expand'),'shipment-characteristics,flight-plans,milestones');
+  assert.equal(shipmentRequest.headers.authorization,'Bearer test-access-token');
+  const tracked=prepareAirFranceTracking(result.shipment);
+  assert.equal(tracked.status,'DEPARTED');
+  assert.equal(tracked.pieces,'27');
+  assert.equal(tracked.weight,'928');
+  assert.equal(tracked.finalDepartureTime,'15:09');
+  assert.equal(tracked.arrivalIsActual,false);
+});
