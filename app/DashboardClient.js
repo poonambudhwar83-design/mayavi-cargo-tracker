@@ -152,6 +152,8 @@ function businessStatus(raw='',timingStatus='',arrivalDate='',mawb='',row={}){
   const directDelhi=destination==='DEL'&&!via;
   if(n.startsWith('057-')){
     if(row.arrivalIsActual===true)return s.includes('DELIVER')?'DELIVERED':'ARRIVED';
+    if(s==='PART ARRIVED'||s==='IN TRANSIT')return s;
+    if(s==='DEPARTED')return row.finalDepartureIsActual===true?'DEPARTED':'IN TRANSIT';
     const delay=airFranceDelayStatus(row);
     if(delay)return delay;
   }

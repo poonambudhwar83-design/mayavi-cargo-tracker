@@ -300,7 +300,12 @@ export async function POST(request){
             THEN (
               SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb)
               FROM jsonb_each(mayavi_shipments.data)
-              WHERE key=ANY(ARRAY['status','source','flightNo','flightDate','origin','destination','via','pieces','bags','weight','departureDate','departureTime','departureOrigin','departureTimeZone','departureIsActual','arrivalDate','arrivalTime','arrivalTimeZone','arrivalIsActual','arrivalEstimate','arrivalVerifiedAbsent','arrivalTimeSource','scheduledArrivalDate','scheduledArrivalTime','scheduledArrivalTimeZone','finalFlightNo','finalFlightDate','flightSchedule','airFranceScheduledDepartureDate','airFranceScheduledDepartureTime','airFranceScheduledDepartureTimeZone','finalDepartureOrigin','finalDepartureDestination','finalDepartureIsActual','finalDepartureDate','finalDepartureTime','finalDepartureTimeZone','originDepartureDate','originDepartureTime','originDepartureTimeZone','airFranceLiveVerifiedAt','airFranceFinalLegVerified','lastChecked','officialTracker'])
+              WHERE key=ANY(ARRAY['status','source','flightNo','flightDate','origin','destination','via','pieces','bags','weight','departureDate','departureTime','departureOrigin','departureTimeZone','departureIsActual','arrivalDate','arrivalTime','arrivalTimeZone','arrivalIsActual','arrivalEstimate','arrivalVerifiedAbsent','arrivalTimeSource','scheduledArrivalDate','scheduledArrivalTime','scheduledArrivalTimeZone','finalFlightNo','finalFlightDate','flightSchedule','airFranceScheduledDepartureDate','airFranceScheduledDepartureTime','airFranceScheduledDepartureTimeZone','finalDepartureOrigin','finalDepartureDestination','finalDepartureIsActual','finalDepartureDate','finalDepartureTime','finalDepartureTimeZone','originDepartureDate','originDepartureTime','originDepartureTimeZone','airFranceLiveVerifiedAt','airFranceFinalLegVerified','lastChecked','officialTracker',
+                'departureDestination','departureFlightNo','departureTimeSource','currentLocation',
+                'scheduledArrivalTimeSource','airFranceOfficialSchedule','actualArrival','actualArrivalDate',
+                'actualArrivalTime','actualArrivalTimeZone','eta','arrivedPieces','remainingPieces',
+                'arrivedWeight','remainingWeight','totalPieces','totalWeight',
+                'backendAutoRefresh','backendCronAttemptAt','backendCronVerifiedAt','backendCronSucceeded','backendCronError'])
             )
             -- CX/WY: a stale browser or failed client fetch must not replace
             -- a newer AWB-verified server tracking result. Preserve movement

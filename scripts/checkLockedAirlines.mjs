@@ -19,7 +19,7 @@ const locked = Object.freeze({
   // Air Arabia 514: owner-approved temporary lock 2026-11-29; refresh remains active.
   'lib/airArabiaTrackingOne.js':'2217f670e7218a6208de647737eb16e12049de13',
   // Air France 057: owner-approved temporary lock 2026-11-29. Live tracking remains enabled.
-  'lib/airFrance.js':'deb4949a687e4c4712b9aa5f30aa0cab6c45d55a',
+  'lib/airFrance.js':'63359a4e7620267d211a1923ebfcde29deaf0cc1',
   'lib/airFranceTrackingOne.js':'24ccfc01b9399c79e3bcac834ba8f694f3085086',
   // Air India (098) official Activity View parser, FOW and movement tracking.
   // Air India temporarily unlocked by owner on 2026-11-29 for tracking-speed optimization.

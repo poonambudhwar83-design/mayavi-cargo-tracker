@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
-import { exportAutoTrackingAllowed } from '../../../../lib/autoRefreshScope.js';
+import { exportAutoTrackingAllowed, isActiveMaster } from '../../../../lib/autoRefreshScope.js';
 import { mergePartMail, mergePartCustoms } from '../../../../lib/partMail.js';
 import { activeAirlineCandidates, BATCH_SIZE, safeAirlineMovementPatch } from '../../../../lib/activeAirlineCron.js';
 
@@ -69,6 +69,26 @@ async function refreshOne(sql,row,origin,internalKey){
       patch.trackingError='';
     }
   }
+  if(awb.startsWith('057')){
+    // Compare the full row version before applying an AF fallback derived
+    // from that snapshot. An operator edit or concurrent refresh wins.
+    const saved=verified&&result.serverSaved!==true?await sql`UPDATE mayavi_shipments
+      SET data=data||${JSON.stringify(patch)}::jsonb,version=version+1,updated_at=now(),tracking_checked_at=now()
+      WHERE awb=${awb} AND version=${row.version} RETURNING awb`:null;
+    if(!saved?.length){
+      const applied=verified&&result.serverSaved===true;
+      const attempt={backendAutoRefresh:true,backendCronAttemptAt:checkedAt,
+        backendCronSucceeded:applied,
+        backendCronError:applied?'':(verified?'Air France shipment changed before fallback save':patch.backendCronError)};
+      if(applied)attempt.backendCronVerifiedAt=checkedAt;
+      await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(attempt)}::jsonb,
+        version=version+1,updated_at=now()
+        WHERE awb=${awb} AND COALESCE(data->>'backendCronAttemptAt','')<=${checkedAt}`;
+      return {mawb,verified:applied,serverSaved:applied,status:applied?movement.status:'',
+        error:attempt.backendCronError};
+    }
+    return {mawb,verified:true,serverSaved:false,status:movement.status,error:''};
+  }
   // An upstream failure must NEVER re-save a stale entire shipment. Only
   // append retry metadata, preserving the latest operator and airline data.
   await sql`UPDATE mayavi_shipments
@@ -90,13 +110,15 @@ export async function GET(request){
     const sql=neon(database);
     // DB query replaces a browser/session-dependent /api/shipments request.
     // Filtering includes all dates of uncleared masters, not just this month.
-    const all=await sql`SELECT awb,data,tracking_checked_at,updated_at
+    const all=await sql`SELECT awb,data,version,tracking_checked_at,updated_at
       FROM mayavi_shipments ORDER BY updated_at DESC`;
     const now=new Date();
     // Reserve two places for overdue EK checks without expanding concurrency.
     const ekDue=activeAirlineCandidates(
       all.filter(row=>digits(row.awb).startsWith('176')),now,2);
     const regular=activeAirlineCandidates(all,now,BATCH_SIZE);
+    const activeAirFrance=all.filter(row=>digits(row.awb).startsWith('057')&&isActiveMaster(row.data||{}));
+    const airFranceDue=activeAirlineCandidates(all.filter(row=>digits(row.awb).startsWith('057')),now,1);
     // Reserve one slot for a stale export missing departure, even when the
     // operator already marked handover/master copy complete. Dedicated GF/CX
     // schedulers and unsupported carrier prefixes remain outside this job.
@@ -108,7 +130,7 @@ export async function GET(request){
         &&exportAutoTrackingAllowed(d,now)&&!d.departureTime&&now.getTime()-checkedMs(row)>=60*60*1000;
     }).sort((a,b)=>checkedMs(a)-checkedMs(b)).slice(0,1);
     const seen=new Set();
-    const selected=[...ekDue,...missingExport,...regular].filter(row=>{
+    const selected=[...ekDue,...missingExport,...airFranceDue,...regular].filter(row=>{
       if(seen.has(row.awb))return false;
       seen.add(row.awb);return true;
     }).slice(0,BATCH_SIZE);
@@ -127,6 +149,7 @@ export async function GET(request){
       }
     }
     const summary={ok:true,checkedAt:now.toISOString(),mode:'Active only (Gulf Air excluded)',
+      activeAirFrance:activeAirFrance.map(row=>digits(row.awb)),
       inspected:all.length,selected:selected.length,
       verified:results.filter(x=>x.verified).length,
       failed:results.filter(x=>!x.verified).length,results};

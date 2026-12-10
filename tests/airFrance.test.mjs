@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseKlmLiveJson } from '../lib/klmLive.js';
 import { parseKlmShipmentPageText } from '../lib/klmShipmentPage.js';
-import { airFranceDelayStatus, preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
+import { airFranceDelayStatus, prepareAirFranceTracking, preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
+
+import { safeAirlineMovementPatch } from '../lib/activeAirlineCron.js';
 
 // Synthetic fixtures only: never stored or returned by the runtime adapter.
 const af='057-12345675', kl='074-12345675';
@@ -103,4 +105,97 @@ test('AF API keeps the actual departure station and ignores estimated DEP events
   const result=parseKlmLiveJson(payload,af);
   assert.equal(result.departureOrigin,'JFK');
   assert.equal(result.departureDate,'2026-12-07');
+});
+
+
+const leg = (from, to, flight, date, pieces = 10, status = 'CONFIRMED') => ({
+  origin:from,destination:to,flightNumber:flight,scheduledDeparture:date,
+  scheduledArrival:'2026-12-08T01:00:00Z',pieces,status
+});
+const event = (eventCode, station, eventDateTime, fields = {}) =>
+  ({eventCode,station,eventDateTime,...fields});
+const shipment = (events, flights) => prepareAirFranceTracking(parseKlmLiveJson({
+  awbNumber:af,origin:'JFK',destination:'DEL',totalPieces:10,
+  flights:flights || [
+    leg('JFK','CDG','AF007','2026-12-07T08:00:00Z'),
+    leg('CDG','DEL','AF226','2026-12-07T20:00:00Z')
+  ],events
+},af));
+
+test('CDG arrival and estimated departure leave cargo in transit',()=>{
+  const s=shipment([
+    event('DEP','JFK','2026-12-07T08:00:00Z'),
+    event('RCF','CDG','2026-12-07T16:00:00Z'),
+    event('DEP','CDG','2026-12-07T20:00:00Z',{estimated:true})
+  ]);
+  assert.equal(s.status,'IN TRANSIT');
+  assert.equal(s.currentLocation,'CDG');
+  assert.equal(s.finalDepartureIsActual,false);
+  assert.equal(s.airFranceScheduledDepartureTime,'01:30');
+});
+
+test('CDG departure needs evidence that the flight goes to the final destination',()=>{
+  const wrong=event('DEP','CDG','2026-12-07T20:00:00Z',
+    {destination:'BOM',flightNumber:'AF226'});
+  assert.equal(shipment([wrong]).status,'IN TRANSIT');
+  const correct={...wrong,destination:'DEL'};
+  const s=shipment([correct]);
+  assert.equal(s.status,'DEPARTED');
+  assert.equal(s.finalDepartureDate,'2026-12-08');
+  assert.equal(s.finalDepartureTime,'01:30');
+  assert.equal(s.finalDepartureDestination,'DEL');
+});
+
+test('partial cargo arrivals keep the ETA and distinct physical flights complete at the last piece',()=>{
+  const first={pieces:4,flightNumber:'AF226',flightDate:'2026-12-07'};
+  const firstEvents=[
+    event('ARR','DEL','2026-12-08T01:00:00Z',first),
+    event('RCF','DEL','2026-12-08T01:10:00Z',first)
+  ];
+  const partial=shipment(firstEvents);
+  assert.equal(partial.status,'PART ARRIVED');
+  assert.equal(partial.arrivalIsActual,false);
+  assert.equal(partial.arrivedPieces,'4');
+  assert.equal(partial.remainingPieces,'6');
+  assert.equal(partial.arrivalTime,'06:30');
+  const complete=shipment([...firstEvents,event('ARR','DEL','2026-12-09T01:15:00Z',
+    {pieces:6,flightNumber:'AF226',flightDate:'2026-12-08'})]);
+  assert.equal(complete.status,'ARRIVED');
+  assert.equal(complete.arrivedPieces,'10');
+  assert.equal(complete.remainingPieces,'0');
+  assert.equal(complete.actualArrivalDate,'2026-12-09');
+  assert.equal(complete.actualArrivalTime,'06:45');
+  assert.equal(complete.actualArrivalTimeZone,'IST');
+});
+
+test('an alternative confirmed leg does not establish a rebooking on its own',()=>{
+  const live={...tomorrow,flightNo:'AF225',airFranceOfficialSchedule:true,flightSchedule:[
+    {flightNo:'AF225',destination:'DEL',departureDate:tomorrow.flightDate,flightStatus:'CONFIRMED'}
+  ]};
+  const saved={...confirmed,finalDepartureIsActual:false};
+  assert.equal(preserveAirFranceFlightDate(saved,live).flightDate,saved.flightDate);
+  live.flightSchedule.push({flightNo:'AF226',destination:'DEL',
+    departureDate:saved.flightDate,flightStatus:'CANCELLED'});
+  assert.equal(preserveAirFranceFlightDate(saved,live).flightDate,live.flightDate);
+});
+
+test('cron rejects unverified or older AF data and preserves arrival and master totals',()=>{
+  assert.equal(safeAirlineMovementPatch(confirmed,{mawb:af,status:'BOOKED'}),null);
+  assert.equal(safeAirlineMovementPatch(confirmed,{...tomorrow,
+    airFranceLiveVerifiedAt:'2026-12-06T20:00:00Z'}),null);
+  const stored={...confirmed,pieces:'10',weight:'42',arrivalIsActual:true,
+    status:'ARRIVED',actualArrivalTime:'06:33',finalDepartureTime:'01:30'};
+  const patch=safeAirlineMovementPatch(stored,{...tomorrow,pieces:'4',weight:'13',
+    arrivalVerifiedAbsent:true});
+  assert.equal(patch.pieces,undefined);
+  assert.equal(patch.weight,undefined);
+  assert.equal(patch.flightDate,stored.flightDate);
+  assert.equal(patch.finalDepartureTime,'01:30');
+  assert.equal(patch.actualArrivalTime,'06:33');
+  assert.equal(patch.airFranceLiveVerifiedAt,tomorrow.airFranceLiveVerifiedAt);
+  assert.equal(patch.arrivalIsActual,true);
+  assert.equal(patch.arrivalVerifiedAbsent,false);
+  const missing=safeAirlineMovementPatch({mawb:af},{...tomorrow,pieces:'10',weight:'42'});
+  assert.equal(missing.pieces,'10');
+  assert.equal(missing.weight,'42');
 });

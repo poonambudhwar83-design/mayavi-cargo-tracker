@@ -38,7 +38,7 @@ import { trackIndigo } from '../../../lib/indigo.js';
 import { trackAirAsia } from '../../../lib/airAsia.js';
 import { trackKlm } from '../../../lib/klm.js';
 import { trackAirFrance } from '../../../lib/airFrance.js';
-import { airFranceDelayStatus, prepareAirFranceTracking, preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
+import { prepareAirFranceTracking, preserveAirFranceFlightDate } from '../../../lib/airFranceFlightDate.js';
 import { trackEthiopian } from '../../../lib/ethiopian.js';
 import { markEthiopianReschedulePending } from '../../../lib/ethiopianReschedule.js';
 import { trackThai } from '../../../lib/thai.js';
@@ -825,40 +825,36 @@ async function handle(mawb,fallback={}){
     const direct=await trackAirFrance(mawb);
     let shipment=direct?.shipment;
     if(!direct?.ok||shipment?.mawb!==mawb||!shipment.airFranceLiveVerifiedAt||!concrete(shipment)){
-      const savedStatus=airFranceDelayStatus({...await loadStoredTrackingFallback(mawb),mawb});
       console.warn('air_france_live_failed',mawb,direct?.reason||'NO_VERIFIED_AWB',JSON.stringify(direct?.debug||{}));
       return Response.json({ok:false,mawb,trackingError:direct?.reason||'AIR_FRANCE_LIVE_UNVERIFIED',
         officialTracker:direct?.officialTracker||airline.url,liveTracking:false,serverSaved:false,
-        ...(savedStatus?{status:savedStatus}:{}),debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
+        debug:direct?.debug||{},manualHint:'Official Air France live details unavailable; saved values unchanged.'},{status:503});
     }
     let serverSaved=false;
     try{
       const saved=await loadStoredTrackingFallback(mawb);
-      const live=prepareAirFranceTracking(shipment);
+      const live=prepareAirFranceTracking(shipment,saved);
+      if(Date.parse(saved.airFranceLiveVerifiedAt)>Date.parse(live.airFranceLiveVerifiedAt)){
+        return Response.json({ok:false,mawb,serverSaved:false,
+          trackingError:'Air France shipment refreshed concurrently'},{status:409});
+      }
       const pieces=Number(live.pieces||live.bags);
       const weight=Number(live.weight);
       const cargo={
         pieces:Number.isInteger(pieces)&&pieces>0?String(pieces):'',
         weight:Number.isFinite(weight)&&weight>0?String(weight):''
       };
-      const reconcile=snapshot=>{
-        const result=preserveAirFranceFlightDate(snapshot,live);
-        for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
-          if(Object.hasOwn(snapshot,key))result[key]=snapshot[key];
-          else if(snapshot.mawb||snapshot.awb)delete result[key];
-        }
-        // Use positive, verified master totals to fill gaps in the saved cargo fields.
-        const blank=value=>value==null||String(value).trim()==='';
-        if(cargo.pieces&&[snapshot.pieces,snapshot.bags,snapshot.masterPieces].every(blank)){
-          result.pieces=cargo.pieces;
-          result.bags=cargo.pieces;
-        }
-        if(cargo.weight&&[snapshot.weight,snapshot.masterWeight].every(blank)){
-          result.weight=cargo.weight;
-        }
-        return result;
-      };
-      shipment=reconcile(saved);
+      shipment=preserveAirFranceFlightDate(saved,live);
+      for(const key of ['pieces','bags','weight','masterPieces','masterWeight','weightSource']){
+        if(Object.hasOwn(saved,key))shipment[key]=saved[key];
+        else if(saved.mawb||saved.awb)delete shipment[key];
+      }
+      const blank=value=>value==null||String(value).trim()==='';
+      if(cargo.pieces&&[saved.pieces,saved.bags,saved.masterPieces].every(blank)){
+        shipment.pieces=cargo.pieces;
+        shipment.bags=cargo.pieces;
+      }
+      if(cargo.weight&&[saved.weight,saved.masterWeight].every(blank))shipment.weight=cargo.weight;
       const persisted=await persistAirIndiaVirginResult(mawb,shipment,saved.airFranceLiveVerifiedAt||'',cargo);
       serverSaved=persisted.saved===true;
       if(serverSaved){
@@ -867,14 +863,24 @@ async function handle(mawb,fallback={}){
           else delete shipment[key];
         }
       }else{
-        // A concurrent verified refresh may have advanced the stored movement.
-        shipment=reconcile(await loadStoredTrackingFallback(mawb));
+        const latest=await loadStoredTrackingFallback(mawb);
+        if(latest.airFranceLiveVerifiedAt!==saved.airFranceLiveVerifiedAt){
+          return Response.json({ok:false,mawb,serverSaved:false,
+            trackingError:'Air France shipment refreshed concurrently'},{status:409});
+        }
       }
     }
-    catch(e){console.warn('air_france_db_save_failed',mawb,String(e?.message||e));}
-    const delay=airFranceDelayStatus(shipment);
-    if(delay)shipment={...shipment,status:delay};
-    console.log('air_france_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.flightNo||'',shipment.arrivalDate||'',shipment.arrivalTime||'');
+    catch(e){
+      console.warn('air_france_db_save_failed',mawb,String(e?.message||e));
+      if(shipment.airFranceEvents)shipment=prepareAirFranceTracking(shipment);
+    }
+    console.log('air_france_live_verified',mawb,JSON.stringify({
+      status:shipment.status,pieces:shipment.pieces,weight:shipment.weight,flightNo:shipment.flightNo,
+      flightDate:shipment.flightDate,arrivalDate:shipment.arrivalDate,arrivalTime:shipment.arrivalTime,
+      arrivalTimeZone:shipment.arrivalTimeZone,arrivalIsActual:shipment.arrivalIsActual,
+      arrivedPieces:shipment.arrivedPieces,remainingPieces:shipment.remainingPieces,
+      source:shipment.source,serverSaved
+    }));
     return Response.json({ok:true,version:VERSION,provider:'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
       verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
