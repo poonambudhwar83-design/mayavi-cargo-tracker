@@ -19,8 +19,8 @@ const locked = Object.freeze({
   // Air Arabia 514: owner-approved temporary lock 2026-11-29; refresh remains active.
   'lib/airArabiaTrackingOne.js':'2217f670e7218a6208de647737eb16e12049de13',
   // Air France 057: owner-approved temporary lock 2026-11-29. Live tracking remains enabled.
-  'lib/airFrance.js':'12f6d657582f1a4ff7cecd7abe8fd3366ae8f4ee',
-  'lib/airFranceTrackingOne.js':'24ccfc01b9399c79e3bcac834ba8f694f3085086',
+  'lib/airFrance.js':'5bea138e2cf9c8b3c730688732cde2a2a4f847ca',
+  'lib/airFranceTrackingOne.js':'14c0140b128c868fb3db0a5e05dc66a5cff8a69b',
   // Air India (098) official Activity View parser, FOW and movement tracking.
   // Air India temporarily unlocked by owner on 2026-11-29 for tracking-speed optimization.
   // Kuwait (229) working live ETA + IST rollover, verified in Mayavi on 2026-10-13.

@@ -4,7 +4,7 @@ import { parseKlmLiveJson } from '../lib/klmLive.js';
 import { parseKlmShipmentPageText } from '../lib/klmShipmentPage.js';
 import { airFranceDelayStatus, prepareAirFranceTracking, preserveAirFranceFlightDate } from '../lib/airFranceFlightDate.js';
 
-import { parseAirFranceTrackingMore, trackAirFranceTrackingMore } from '../lib/airFranceTrackingMore.js';
+import { parseAirFranceGuest, trackAirFranceGuest } from '../lib/airFranceTrackingOne.js';
 import { safeAirlineMovementPatch } from '../lib/activeAirlineCron.js';
 
 // Synthetic fixtures only: never stored or returned by the runtime adapter.
@@ -201,55 +201,50 @@ test('cron rejects unverified or older AF data and preserves arrival and master 
   assert.equal(missing.weight,'42');
 });
 
-const trackingMoreRecord = {
-  awb_number:af,awb_status:'transit',origin:'JFK',destination:'DEL',piece:'10',weight:'120.5',
-  flight_info_new:[
-    {flight_number:'AF007',depart_station:'JFK',arrival_station:'CDG',
-      plan_depart_time:'2026-12-07 08:00',plan_arrival_time:'2026-12-07 19:00'},
-    {flight_number:'AF226',depart_station:'CDG',arrival_station:'DEL',
-      plan_depart_time:'2026-12-07 22:00',plan_arrival_time:'2026-12-08 10:30',
-      arrival_time:'2026-12-08 10:20'}
-  ],
-  track_info:[
-    {station:'CDG',checkpoint_substatus:'RCF',actual_date:'2026-12-07 19:20',piece:'10'},
-    {station:'CDG',checkpoint_substatus:'DEP',plan_date:'2026-12-07 22:00',flight_number:'AF226'}
+const guestRecord={
+  number:af,status:'IN_TRANSIT',cargo:{pieces:10,weightKg:120.5},
+  routeSegments:[
+    {sequence:1,transport:{number:'AF007'},departure:{location:'JFK',actual:'2026-12-07T08:00:00Z'},
+      arrival:{location:'CDG',actual:'2026-12-07T16:00:00Z'}},
+    {sequence:2,transport:{number:'AF226'},departure:{location:'CDG',scheduled:'2026-12-07T22:00:00+01:00'},
+      arrival:{location:'DEL',estimated:'2026-12-08T10:30:00+05:30'}}
   ]
 };
 
-test('TrackingMore must match the requested 057 AWB and rejects pending data',()=>{
-  assert.equal(parseAirFranceTrackingMore({...trackingMoreRecord,awb_number:'057-12345686'},af),null);
-  assert.equal(parseAirFranceTrackingMore({...trackingMoreRecord,awb_status:'pending'},af),null);
-  const s=prepareAirFranceTracking(parseAirFranceTrackingMore(trackingMoreRecord,af));
+test('Tracking One rejects a conflicting shipment identifier and keeps CDG cargo in transit',()=>{
+  assert.equal(parseAirFranceGuest({number:af,shipment:{...guestRecord,number:'05712345686'}},af),null);
+  const s=prepareAirFranceTracking(parseAirFranceGuest({shipment:guestRecord},af));
+  assert.equal(s.status,'IN TRANSIT');
+  assert.equal(s.flightDate,'2026-12-07');
+  assert.equal(s.airFranceScheduledDepartureDate,'2026-12-08');
+  assert.equal(s.scheduledArrivalTime,'10:30');
   assert.equal(s.pieces,'10');
   assert.equal(s.weight,'120.5');
-  assert.equal(s.status,'IN TRANSIT');
-  assert.equal(s.arrivalTime,'10:30');
-  assert.equal(s.arrivalIsActual,false);
 });
 
-test('TrackingMore station milestones distinguish partial and complete destination arrival',()=>{
-  const reported=piece=>prepareAirFranceTracking(parseAirFranceTrackingMore({
-    ...trackingMoreRecord,
-    track_info:[...trackingMoreRecord.track_info,
-      {station:'CDG',checkpoint_substatus:'DEP',flight_number:'AF226',actual_date:'2026-12-07 22:15'},
-      {station:'DEL',checkpoint_substatus:'RCF',flight_number:'AF226',actual_date:'2026-12-08 10:50',piece}
-    ]
-  },af));
-  const partial=reported('4');
-  assert.equal(partial.finalDepartureIsActual,true);
-  assert.equal(partial.status,'PART ARRIVED');
-  assert.equal(partial.remainingPieces,'6');
-  const arrived=reported('10');
-  assert.equal(arrived.status,'ARRIVED');
-  assert.equal(arrived.actualArrivalTime,'10:50');
-  assert.equal(arrived.actualArrivalTimeZone,'IST');
+test('Tracking One cargo counts distinguish partial arrival from actual complete arrival',()=>{
+  const final={...guestRecord.routeSegments[1],departure:{...guestRecord.routeSegments[1].departure,
+    actual:'2026-12-07T22:15:00+01:00'},arrival:{...guestRecord.routeSegments[1].arrival,
+    actual:'2026-12-08T10:50:00+05:30'}};
+  const reported=arrivedPieces=>prepareAirFranceTracking(parseAirFranceGuest({shipment:{
+    ...guestRecord,status:'ARRIVED',cargo:{...guestRecord.cargo,arrivedPieces},
+    routeSegments:[guestRecord.routeSegments[0],final]
+  }},af));
+  assert.equal(reported(4).status,'PART ARRIVED');
+  assert.equal(reported(4).arrivalIsActual,false);
+  assert.equal(reported(4).remainingPieces,'6');
+  assert.equal(reported(10).status,'ARRIVED');
+  assert.equal(reported(10).actualArrivalTime,'10:50');
+  assert.equal(reported(10).actualArrivalTimeZone,'IST');
 });
 
-test('TrackingMore v4 rejects another AWB even when the API returns success',async t=>{
-  const mock=t.mock.method(globalThis,'fetch',async ()=>Response.json({
-    meta:{code:200},data:{success:[{...trackingMoreRecord,awb_number:'057-12345686'}]}
+test('Tracking One honors Retry-After when the guest service rate limits the request',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async ()=>new Response(null,{
+    status:429,headers:{'retry-after':'30'}
   }));
-  const result=await trackAirFranceTrackingMore(af,'fixture');
-  assert.equal(result.ok,false);
+  const failed=await trackAirFranceGuest(af);
+  assert.equal(failed.debug.http,429);
+  const deferred=await trackAirFranceGuest(af);
+  assert.match(deferred.reason,/cooldown/);
   assert.equal(mock.mock.calls.length,1);
 });
