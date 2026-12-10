@@ -882,7 +882,8 @@ async function handle(mawb,fallback={}){
       source:shipment.source,serverSaved
     }));
     return Response.json({ok:true,version:VERSION,
-      provider:direct.debug?.mode==='tracking-one-live'?'Tracking One Air France Cargo':'Air France official AFKLM Track & Trace',shipment,
+      provider:direct.debug?.mode==='tracking-one-live'?'Tracking One Air France Cargo':
+        direct.debug?.mode==='parcelsapp-live'?'ParcelsApp Air France Cargo':'Air France official AFKLM Track & Trace',shipment,
       liveTracking:true,serverSaved,screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,
       verification:{officialPage:direct.officialTracker,liveVerified:true},debug:direct.debug||{}});
   }

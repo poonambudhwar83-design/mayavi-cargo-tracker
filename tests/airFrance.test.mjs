@@ -324,3 +324,29 @@ NOTIFIED 27 pcs Expected`;
   assert.equal(unchanged.scheduledArrivalDate,details.scheduledArrivalDate);
   assert.equal(parseKlmShipmentPageText(page.replace(af,kl)+'\n'+af,af),null);
 });
+
+test('ParcelsApp AF fallback requires an exact AWB and uses actual cargo events',async()=>{
+  const {parseAirFranceParcels}=await import('../lib/airFranceParcels.js');
+  const payload={results:[{tracking_number:af,shipment:{
+    fromAirport:'JFK',toAirport:'DEL',pieces:27,grossWeight:928,
+    flight_legs:[{origin:'CDG',destination:'DEL',flight_number:'AF0226',
+      scheduled_departure:'2026-12-12T10:35:00',scheduled_arrival:'2026-12-12T23:30:00'}],
+    states:[
+      {state:'Received from shipper (RCS)',airport:'JFK',date:'2026-12-09T19:15:00'},
+      {state:'Estimated departure (DEP)',airport:'CDG',date:'2026-12-12T10:35:00',flight_number:'AF0226'}
+    ]
+  }}]};
+  assert.equal(parseAirFranceParcels(payload,'057-12345678'),null);
+  const shipment=prepareAirFranceTracking(parseAirFranceParcels(payload,af));
+  assert.equal(shipment.pieces,'27');
+  assert.equal(shipment.weight,'928');
+  assert.equal(shipment.arrivalTime,'23:30');
+  assert.equal(Boolean(shipment.finalDepartureIsActual),false);
+  payload.results[0].shipment.states.push({
+    state:'Departed (DEP)',airport:'CDG',date:'2026-12-12T10:40:00',
+    flight_number:'AF0226',destination:'DEL'
+  });
+  const departed=prepareAirFranceTracking(parseAirFranceParcels(payload,af));
+  assert.equal(departed.status,'DEPARTED');
+  assert.equal(departed.finalDepartureTime,'15:10');
+});
