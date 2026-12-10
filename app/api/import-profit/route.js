@@ -160,9 +160,7 @@ export async function GET(request){
         const reunited=!isPart&&awb.startsWith('176')&&data.partLoad===false&&data.isPartLoad===false&&
           (data.emiratesFullMasterArrival===true||data.loadStatus==='Complete Load in transit')&&
           Array.isArray(data.emiratesHistoricalParts)&&data.emiratesHistoricalParts.length>0;
-        const historical=physical.combinedEmiratesPartKeys
-          ?physical.combinedEmiratesPartKeys.map(key=>savedPartDuty.get(awb+'|'+key)).filter(Boolean)
-          :reunited?partDuties.filter(p=>awbDigits(p.awb)===awb):[];
+        const historical=reunited?partDuties.filter(p=>awbDigits(p.awb)===awb):[];
         const sumHistorical=key=>{
           const values=historical.map(p=>p[key]).filter(v=>v!==null&&v!==undefined&&v!=='');
           return values.length?values.reduce((sum,v)=>sum+Number(v),0):null;
@@ -176,8 +174,8 @@ export async function GET(request){
           excessWeight:extra===null||extra===undefined?(resolvedExtra==null?'':String(resolvedExtra)):String(extra),
           legacyMasterDuty:isPart&&financial.total_duty!=null?String(financial.total_duty):'',
           // One currently manifested physical part is not the full master.
-          weight:isPart||physical.combinedEmiratesPartKeys?physical.weight:totalWeight(data),
-          bags:isPart||physical.combinedEmiratesPartKeys?physical.bags:totalBags(data)
+          weight:isPart?physical.weight:totalWeight(data),
+          bags:isPart?physical.bags:totalBags(data)
         });
       }
     }
