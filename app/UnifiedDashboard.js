@@ -290,6 +290,7 @@ export default function UnifiedDashboard(){
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_SUMMARY')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY CUSTOMER SUMMARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('STOCKS')} style={{...topAccountButton,background:selectedDashboard==='STOCKS'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('COMMODITIES')} style={{...topAccountButton,background:selectedDashboard==='COMMODITIES'?'#dbeafe':'#fff',color:'#17419b'}}>COMMODITIES</button>}
+      {session.role==='admin'&&!session.branchScope&&<a href="/health" style={{...topAccountButton,background:'#fff',color:'#17419b'}}>MAYAVI HEALTH</a>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_ACCOUNTS')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_ACCOUNTS'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL ACCOUNTS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('EXPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='EXPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>EXPORT PROFIT SHEET</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('SALARY')} style={{...topAccountButton,background:selectedDashboard==='SALARY'?'#dbeafe':'#fff',color:'#17419b'}}>SALARY</button>}
