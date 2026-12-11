@@ -71,15 +71,17 @@ function normalizeQuoteTime(v){const n=num(v);let t=n===null?(typeof v==='string
 const standardIndexKeys=activeStockMarkets.filter(symbol=>symbol!=='MIDCPNIFTY')
  .map(symbol=>instruments[symbol]+'_'+symbol).join(',');
 async function indexPrice(exchange,symbol,today,{single=false}={}){
- const key=exchange+'_'+symbol;
  const midcap=symbol==='MIDCPNIFTY';
+ // Groww lists Midcap Select under the cash index code; FNO uses MIDCPNIFTY.
+ const cashSymbol=midcap?'NIFTYMIDSELECT':symbol;
+ const key=exchange+'_'+cashSymbol;
  const result=await provider('/v1/live-data/ltp',{
   segment:'CASH',exchange_symbols:single||midcap?key:standardIndexKeys
  }).catch(()=>null);
  const price=num(result?.[key]);
  if(price>0)return {price,exchangeTimestamp:null};
  if(!midcap||providerCooldownUntil>Date.now())return {price:null,exchangeTimestamp:null};
- const quote=await provider('/v1/live-data/quote',{exchange,segment:'CASH',trading_symbol:symbol}).catch(()=>null);
+ const quote=await provider('/v1/live-data/quote',{exchange,segment:'CASH',trading_symbol:cashSymbol}).catch(()=>null);
  const timestamp=normalizeQuoteTime(quote?.last_trade_time);
  const fallbackPrice=num(quote?.last_price);
  if(fallbackPrice>0&&timestamp!==null&&istDate(timestamp)===today&&Date.now()-timestamp<120000){
