@@ -1,3 +1,6 @@
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { healthAccess } from '../../lib/health/storage.js';
 import HealthDashboard from './HealthDashboard.js';
 
 export const metadata = {
@@ -6,6 +9,7 @@ export const metadata = {
   alternates: { canonical: '/health' },
 };
 
-export default function HealthPage() {
+export default async function HealthPage() {
+  if (!await healthAccess({ headers: await headers(), url: 'https://tracker.mayavicargo.com/health' })) redirect('/');
   return <HealthDashboard />;
 }

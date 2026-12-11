@@ -242,3 +242,32 @@ th[style*="min-width: 76px"]{font-size:0;white-space:normal}th[style*="min-width
 @media(prefers-reduced-motion:reduce){
   .cargoTrackTable tbody tr.mayaviDuplicateRow > td{animation:none!important;background-color:#e9d5ff!important}
 }
+
+/* MAWB dashboard density, scoped to the cargo workspace. */
+main.cargoDashboard { padding: 10px clamp(8px, 1.4vw, 18px); font-size: 12px; }
+.cargoDashboard .hero { padding: 10px 14px; gap: 10px; border-radius: 12px; }
+.cargoDashboard .hero h1 { margin: 3px 0; font-size: clamp(17px, 2vw, 23px); }
+.cargoDashboard .hero .eyebrow { font-size: 10px; }
+.cargoDashboard .hero p { font-size: 11px; }
+.cargoDashboard .version { padding: 4px 8px; font-size: 10px; }
+.cargoDashboard .adminViews,
+.cargoDashboard .typeTabs { gap: 5px; margin: 6px 0 2px; flex-wrap: wrap; }
+.cargoDashboard .stats { gap: 6px; margin: 7px 0; }
+.cargoDashboard .stats > div { padding: 7px 9px; border-radius: 9px; }
+.cargoDashboard .stats b { font-size: 19px; }
+.cargoDashboard .stats span { font-size: 10px; }
+.cargoDashboard .entry,
+.cargoDashboard .filters { gap: 6px; padding: 7px 9px; border-radius: 9px; }
+.cargoDashboard .filters,
+.cargoDashboard .tableWrap { margin-top: 7px; }
+.cargoDashboard .typeTabs button { min-width: 0; padding-inline: 10px; }
+.cargoDashboard .adminViews button,
+.cargoDashboard .typeTabs button,
+.cargoDashboard .entry input,
+.cargoDashboard .entry button,
+.cargoDashboard .filters select,
+.cargoDashboard .filters > button,
+.cargoDashboard .logoutBtn { height: 32px; min-height: 30px; font-size: 11px; }
+.cargoDashboard .note { margin: 6px 0; padding: 6px 9px; }
+.cargoAccountBar[style] { gap: 4px !important; padding: 4px 10px !important; }
+.cargoAccountBar > :is(button, a)[style] { padding: 5px 8px !important; font-size: 11px !important; }

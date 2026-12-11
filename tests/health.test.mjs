@@ -69,3 +69,17 @@ test('read, mutation, report and estimate endpoints deny signed-out access', asy
     assert.match(response.headers.get('cache-control'), /no-store/);
   }
 });
+
+test('AI meal nutrition is editable and saved as a portion snapshot in daily history', () => {
+  const input = { name: 'Paneer bowl', quantity: 150, estimatedValues: {
+    calories: 210, protein: 12, carbs: 10, fat: 14,
+  }};
+  const data = recordData('meal', { meal: 'Lunch', items: [input] }, catalog);
+  const [report] = reportRows([{ kind: 'meal', date: '2026-12-11', data }], '2026-12-11', '2026-12-11');
+  assert.deepEqual([report.calories, report.protein, report.carbs, report.fat], [315, 18, 15, 21]);
+  const edited = recordData('meal', { meal: 'Lunch', items: [{ ...data.items[0], quantity: 100 }] }, catalog);
+  assert.equal(edited.items[0].values.protein, 12);
+  assert.throws(() => recordData('meal', { meal: 'Lunch', items: [
+    { ...input, estimatedValues: { ...input.estimatedValues, fat: -1 } },
+  ] }, catalog));
+});

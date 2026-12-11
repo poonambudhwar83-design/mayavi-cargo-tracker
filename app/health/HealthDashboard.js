@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { activity, estimates, meals, metrics, nutrients, portion, today, units } from '../../lib/health/model.mjs';
 import { searchFoods, sources } from '../../lib/health/catalog.mjs';
+import { estimatedFood, estimatedMacros } from '../../lib/health/validation.mjs';
 import styles from './health.module.css';
 
 const api = '/api/health';
@@ -26,10 +27,31 @@ function Field({ name, value, onChange, type = 'number', ...props }) {
 function FoodRows({ items, setItems, foods }) {
   const change = (index, changes) => setItems(items.map((item, i) => i === index ? { ...item, ...changes } : item));
   return <>
-    {items.map((item, i) => <FoodRow key={i} item={item} foods={foods} change={changes => change(i, changes)}
-      remove={() => setItems(items.filter((_, j) => j !== i))}/>)}
+    {items.map((item, i) => {
+      const Row = item.estimatedValues ? EstimatedFoodRow : FoodRow;
+      return <Row key={i} item={item} foods={foods} change={changes => change(i, changes)}
+        remove={() => setItems(items.filter((_, j) => j !== i))}/>;
+    })}
     <button type="button" disabled={items.length >= 30} onClick={() => setItems([...items, blank()])}>+ Add food</button>
   </>;
+}
+function EstimatedFoodRow({ item, change, remove }) {
+  let values;
+  try { values = estimatedFood(item).values; } catch {}
+  return <fieldset className={styles.estimateRow}>
+    <legend>AI estimate per 100 g</legend>
+    <div className={styles.heading}>
+      <Field name="Food name" type="text" required maxLength={100} value={item.name} onChange={name => change({ name })}/>
+      <button type="button" aria-label="Remove food" onClick={remove}>×</button>
+    </div>
+    <div className={styles.estimateFields}>
+      <Field name="Portion (g)" required min=".01" value={item.quantity} onChange={quantity => change({ quantity })}/>
+      {estimatedMacros.map(key => <Field key={key} name={nutrients[key].join(' · ')} required
+        max={key === 'calories' ? 900 : 100} value={item.estimatedValues[key]}
+        onChange={value => change({ estimatedValues: { ...item.estimatedValues, [key]: value } })}/>)}
+    </div>
+    {values && <small>Portion estimate · {number(values.calories)} kcal · {number(values.protein)} g protein · {number(values.carbs)} g carbs · {number(values.fat)} g fat</small>}
+  </fieldset>;
 }
 function FoodRow({ item, foods, change, remove }) {
   const food = foods.find(food => food.id === item.foodId);
@@ -278,7 +300,7 @@ function Diary({ data, date, onSave, remove, setError, saving }) {
           </form>
           <label className={styles.field}>Meal photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files[0])}/></label>
           <button type="button" disabled={waiting || !file} onClick={e => estimate(e, true)}>Estimate from photo</button>
-          <small className={styles.muted}>AI requests send the meal description or photo to OpenAI for recognition.</small>
+          <small className={styles.muted}>AI requests send the meal description or photo to the AI provider for food and portion estimates.</small>
         </section>
         <form className={styles.card} onSubmit={async e => {
           e.preventDefault();
@@ -287,7 +309,7 @@ function Diary({ data, date, onSave, remove, setError, saving }) {
           <div className={styles.heading}><h2>{editing ? 'Edit meal' : 'Log a meal'}</h2>
             <select aria-label="Meal category" value={meal} onChange={e => setMeal(e.target.value)}>{meals.map(name => <option key={name}>{name}</option>)}</select>
           </div>
-          {suggested && <p>Review the matched foods, units and quantities before saving.</p>}
+          {suggested && <p>Review the foods, portions and nutrition estimates before saving.</p>}
           <FoodRows items={items} setItems={setItems} foods={data.foods}/>
           <div className={styles.actions}><button className={styles.primary} disabled={saving || !items.length}>Save meal</button>
             {editing && <button type="button" onClick={reset}>Cancel edit</button>}</div>

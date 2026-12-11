@@ -97,3 +97,19 @@
   .foodRow > small { grid-column: 1 / -1; padding: 0; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.estimateRow {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid #d6e2e7;
+  border-radius: 8px;
+}
+.estimateRow .heading { align-items: end; }
+.estimateRow .heading > label { flex: 1; }
+.estimateFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}

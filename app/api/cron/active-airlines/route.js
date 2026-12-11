@@ -122,7 +122,7 @@ export async function GET(request){
     // Reserve one slot for a stale export missing departure, even when the
     // operator already marked handover/master copy complete. Dedicated GF/CX
     // schedulers and unsupported carrier prefixes remain outside this job.
-    const supportedExportPrefixes=new Set(['098','125','157','176','217','229','232','235','312','514','607','738','807','900','910','932','065','071','074','057','141']);
+    const supportedExportPrefixes=new Set(['098','125','157','176','217','229','232','235','312','369','514','607','738','807','900','910','932','065','071','074','057','141']);
     const checkedMs=row=>Math.max(0,...[row.data?.backendCronAttemptAt,row.data?.lastChecked,row.tracking_checked_at].map(x=>Date.parse(x||'')).filter(Number.isFinite));
     const missingExport=all.filter(row=>{
       const d=row.data||{},awb=digits(row.awb);

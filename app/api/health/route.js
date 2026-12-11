@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { catalog, parseMeal } from '../../../lib/health/catalog.mjs';
 import { dateValid, meals, reportDates, reportRows, today } from '../../../lib/health/model.mjs';
-import { recordData, profileData } from '../../../lib/health/validation.mjs';
+import { estimatedFood, recordData, profileData } from '../../../lib/health/validation.mjs';
 import { healthAccess, migrateHealth, readDays, rowFields } from '../../../lib/health/storage.js';
 import { recognizeMeal, usdaSearch } from '../../../lib/health/providers.js';
 import { exportReport } from '../../../lib/health/reports.js';
@@ -87,12 +87,22 @@ export function POST(request) {
     if (kind === 'estimate') {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (text.length > 1200 || (!text && !body.image)) return fail('Enter meal text or choose a photo.');
-      const foods = foodsFrom(await saved(access));
-      let description = text;
-      if (body.image || (body.useAI && process.env.OPENAI_API_KEY)) {
-        try { description = await recognizeMeal(text, body.image); } catch (error) { return fail(error.message); }
+      let suggestions;
+      if (body.image || body.useAI) {
+        try {
+          const oidcToken = process.env.VERCEL === '1' ? request.headers.get('x-vercel-oidc-token') : '';
+          const items = await recognizeMeal(text, body.image, oidcToken);
+          suggestions = items.flatMap(item => {
+            try {
+              return [estimatedFood({ name: item.name, quantity: item.grams, estimatedValues: item.values })];
+            } catch {
+              return [];
+            }
+          });
+        } catch (error) { return fail(error.message, 503); }
+      } else {
+        suggestions = parseMeal(text, foodsFrom(await saved(access)));
       }
-      const suggestions = parseMeal(description, foods);
       return suggestions.length ? ok({ suggestions }) : fail('No foods were identified. Try the manual food search.');
     }
     if (kind === 'favourite' || kind === 'repeat') {
