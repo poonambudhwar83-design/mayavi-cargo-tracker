@@ -16,6 +16,8 @@ import {stallExit} from '../../../lib/sunilPaperStrategy.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const instruments={NIFTY:'NSE',BANKNIFTY:'NSE',SENSEX:'BSE',MIDCPNIFTY:'NSE',ITC:'NSE',BEL:'NSE',HCLTECH:'NSE',RELIANCE:'NSE',HDFCBANK:'NSE'};
+// The cash index and its FNO underlying use different identifiers at Groww.
+const cashIndexSymbol=symbol=>symbol==='MIDCPNIFTY'?'NIFTYMIDSELECT':symbol;
 const retired=new Set(['ITC','RELIANCE','HDFCBANK','BEL','HCLTECH']);
 const equityOptions=new Set(['ITC','BEL','HCLTECH','RELIANCE','HDFCBANK']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -27,7 +29,7 @@ const istDate=v=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'
 const stamp=c=>typeof c==='number'||(/^\d{10,13}$/.test(String(c)))?new Date(Number(c)<1e12?Number(c)*1000:Number(c)).toISOString():/(?:Z|[+-]\d\d:\d\d)$/.test(String(c))?String(c):String(c).replace(' ','T')+'+05:30';
 function cleanCandles(rows,intervalMinutes=5){const unique=new Map();for(const c of rows||[]){if(!Array.isArray(c)||c.length<5||!c.slice(1,5).every(v=>num(v)!==null&&num(v)>0))continue;let t;try{t=Date.parse(stamp(c[0]));}catch{continue;}if(!Number.isFinite(t))continue;const a=[new Date(t).toISOString(),...c.slice(1,7).map(num)];if(a[2]<Math.max(a[1],a[4])||a[3]>Math.min(a[1],a[4]))continue;const ist=new Date(t+19800000),minute=ist.getUTCHours()*60+ist.getUTCMinutes();if(minute<555||minute>=930||(minute-555)%intervalMinutes!==0)continue;unique.set(t,a);}return [...unique.values()].sort((a,b)=>Date.parse(a[0])-Date.parse(b[0]));}
 const histCache=new Map();
-async function previousCandles(exchange,symbol,today){const k=exchange+'|'+symbol+'|'+today,hit=histCache.get(k);if(hit&&Date.now()-hit.at<3600000)return hit.rows;const start=new Date(Date.parse(today+'T00:00:00+05:30')-10*86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const end=new Date(Date.parse(today+'T00:00:00+05:30')-86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const data=await provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:start+' 09:15:00',end_time:end+' 15:30:00',candle_interval:'5minute'});const rows=cleanCandles(data?.candles).filter(c=>istDate(c[0])<today);if(rows.length){if(histCache.size>20)for(const [key,v] of histCache)if(Date.now()-v.at>3600000)histCache.delete(key);histCache.set(k,{at:Date.now(),rows});}return rows;}
+async function previousCandles(exchange,symbol,today){const k=exchange+'|'+symbol+'|'+today,hit=histCache.get(k);if(hit&&Date.now()-hit.at<3600000)return hit.rows;const start=new Date(Date.parse(today+'T00:00:00+05:30')-10*86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const end=new Date(Date.parse(today+'T00:00:00+05:30')-86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const data=await indexCandles(exchange,symbol,start+' 09:15:00',end+' 15:30:00');const rows=cleanCandles(data?.candles).filter(c=>istDate(c[0])<today);if(rows.length){if(histCache.size>20)for(const [key,v] of histCache)if(Date.now()-v.at>3600000)histCache.delete(key);histCache.set(k,{at:Date.now(),rows});}return rows;}
 function technical(c){const a=c.map(x=>x[4]);const series=[];let e12=null,e26=null,signal=null;for(let i=0;i<a.length;i++){if(i===11)e12=a.slice(0,12).reduce((s,v)=>s+v,0)/12;else if(i>11)e12+=(a[i]-e12)*2/13;if(i===25)e26=a.slice(0,26).reduce((s,v)=>s+v,0)/26;else if(i>25)e26+=(a[i]-e26)*2/27;if(e12!==null&&e26!==null)series.push(e12-e26);}
 const macd=series.at(-1)??null;signal=ema(series,9);
 const b=a.slice(-20),mid=b.length===20?b.reduce((s,v)=>s+v,0)/20:null,sd=mid===null?null:Math.sqrt(b.reduce((s,v)=>s+(v-mid)**2,0)/20);
@@ -66,6 +68,20 @@ if(res.status===401){cachedToken=null;tokenUntil=0;}
 if(res.status===429){const raw=res.headers.get('retry-after'),seconds=raw?Number(raw):NaN,date=raw?Date.parse(raw):NaN,wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(date)?date-Date.now():60000;providerCooldownUntil=Date.now()+Math.max(60000,wait);throw new Error('Market provider HTTP 429 — rate limit; automatic cooldown active.');}
 if(!res.ok){console.warn('groww_provider_http',res.status,path);throw new Error('Market provider HTTP '+res.status+' at '+path+' (check request, approval or subscription).');}const body=await res.json();if(body.status!=='SUCCESS')throw new Error('Market provider did not return successful data.');
 providerCache.set(key,{at:Date.now(),payload:body.payload});if(providerCache.size>200){for(const [k,v] of providerCache)if(Date.now()-v.at>60000)providerCache.delete(k);while(providerCache.size>200)providerCache.delete(providerCache.keys().next().value);}return body.payload;})().finally(()=>pendingRequests.delete(key));pendingRequests.set(key,job);return job;}
+async function indexCandles(exchange,symbol,start,end){
+ const read=key=>provider('/v1/historical/candles',{
+  exchange,segment:'CASH',groww_symbol:exchange+'-'+key,start_time:start,end_time:end,candle_interval:'5minute'
+ });
+ const cashSymbol=cashIndexSymbol(symbol);
+ if(cashSymbol===symbol)return read(symbol);
+ const data=await read(cashSymbol).catch(error=>{
+  if(!/HTTP (400|404)\b/.test(error.message))throw error;
+  return null;
+ });
+ const rows=cleanCandles(data?.candles);
+ if(rows.some(row=>istDate(row[0])>=start.slice(0,10)&&istDate(row[0])<=end.slice(0,10)))return data;
+ return read(symbol);
+}
 function normalizeQuoteTime(v){const n=num(v);let t=n===null?(typeof v==='string'?Date.parse(stamp(v)):NaN):n>=1e15?n/1000:n>=1e12?n:n>=1e9?n*1000:NaN;return Number.isFinite(t)&&t>=Date.UTC(2020,0,1)&&t<=Date.now()+10000?Math.floor(t):null;}
 // Keep Midcap's CASH lookup separate so an unsupported symbol cannot reject the other indices' batch.
 const standardIndexKeys=activeStockMarkets.filter(symbol=>symbol!=='MIDCPNIFTY')
@@ -73,7 +89,7 @@ const standardIndexKeys=activeStockMarkets.filter(symbol=>symbol!=='MIDCPNIFTY')
 async function indexPrice(exchange,symbol,today,{single=false}={}){
  const midcap=symbol==='MIDCPNIFTY';
  // Groww lists Midcap Select under the cash index code; FNO uses MIDCPNIFTY.
- const cashSymbol=midcap?'NIFTYMIDSELECT':symbol;
+ const cashSymbol=cashIndexSymbol(symbol);
  const key=exchange+'_'+cashSymbol;
  const result=await provider('/v1/live-data/ltp',{
   segment:'CASH',exchange_symbols:single||midcap?key:standardIndexKeys
@@ -307,7 +323,7 @@ async function saveMarketSnapshot(sql,symbol,expiry,spot,chain,candles){
 async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted='',reason='Market closed / awaiting completed session candles',historicalRows=null}){
  const clock=marketClock(now);
  const historic=historicalRows?Promise.resolve(historicalRows):previousCandles(exchange,symbol,today);
- const sameDay=clock.hasSessionCandles?provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' '+clock.endTime,candle_interval:'5minute'}):Promise.resolve(null);
+ const sameDay=clock.hasSessionCandles?indexCandles(exchange,symbol,today+' 09:15:00',today+' '+clock.endTime):Promise.resolve(null);
  const cached=sql.query("SELECT expiry::text AS expiry,snapshot,captured_at FROM mayavi_market_watch_snapshots WHERE symbol=$1 AND ($2='' OR expiry::text=$2) ORDER BY captured_at DESC LIMIT 1",[symbol,expiryWanted]).catch(()=>[]);
  const datesJob=provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year});
  const [old,dayRows,stored,dates]=await Promise.allSettled([historic,sameDay,cached,datesJob]);
@@ -424,7 +440,7 @@ const market=marketClock(now);
 if(!cron&&(!market.inHours||!market.hasSessionCandles))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||''});
 if(cron&&!market.hasSessionCandles)return json({ok:true,skipped:true});
 await accessToken();
-const [dates,candleResult,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),provider('/v1/historical/candles',{exchange,segment:'CASH',groww_symbol:exchange+'-'+symbol,start_time:today+' 09:15:00',end_time:today+' '+market.endTime,candle_interval:'5minute'}).then(data=>({data})).catch(error=>({error})),previousCandles(exchange,symbol,today).catch(()=>[])]);
+const [dates,candleResult,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),indexCandles(exchange,symbol,today+' 09:15:00',today+' '+market.endTime).then(data=>({data})).catch(error=>({error})),previousCandles(exchange,symbol,today).catch(()=>[])]);
 if(candleResult.error&&!cron&&!paperActive&&/HTTP 400/.test(candleResult.error.message||''))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||'',reason:'Current-session candle request unavailable',historicalRows:historical});
 if(candleResult.error)throw candleResult.error;
 const candleData=candleResult.data;
