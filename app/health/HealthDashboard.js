@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { activity, estimates, meals, metrics, nutrients, portion, today, units } from '../../lib/health/model.mjs';
 import { searchFoods, sources } from '../../lib/health/catalog.mjs';
 import { estimatedFood, estimatedMacros } from '../../lib/health/validation.mjs';
@@ -9,6 +9,11 @@ import styles from './health.module.css';
 const api = '/api/health';
 const blank = () => ({ foodId: '', quantity: 100, unit: 'g' });
 const number = (v, digits = 1) => v == null ? '—' : Number(v.toFixed(digits)).toLocaleString('en-IN');
+const mealCalories = rows => rows.reduce((total, row) =>
+  row.data.items.reduce((subtotal, item) => subtotal + (item.values.calories ?? 0), total), 0);
+const mealTime = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit',
+});
 const nutritionFields = Object.entries(nutrients);
 const tabs = ['Diary', 'Activity', 'Progress', 'Foods', 'Profile'];
 const profileDefault = { activity: 'sedentary', formula: 'unspecified', targets: {} };
@@ -48,8 +53,10 @@ async function readMealPhoto(file) {
   });
 }
 
-function PhotoCalories() {
-  const [calories, setCalories] = useState(null);
+function PhotoCalories({ date, setDate, onSaved, inDiary = false }) {
+  const inputId = useId();
+  const [meal, setMeal] = useState('Breakfast');
+  const [result, setResult] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState('');
 
@@ -58,15 +65,16 @@ function PhotoCalories() {
     event.currentTarget.value = '';
     if (!file || waiting) return;
     setWaiting(true);
-    setCalories(null);
+    setResult(null);
     setError('');
     try {
       const image = await readMealPhoto(file);
-      const { suggestions } = await request(api, {
+      const saved = await request(api, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'estimate', image }),
+        body: JSON.stringify({ kind: 'estimate', image, date, meal }),
       });
-      setCalories(suggestions.reduce((total, item) => total + item.values.calories, 0));
+      setResult(saved);
+      onSaved(saved.entry.date);
     } catch (error) {
       setError(error.status === 403 ? 'Sign in to Mayavi as admin and try again.' : error.message);
     } finally {
@@ -74,14 +82,33 @@ function PhotoCalories() {
     }
   }
 
-  return <section className={styles.card} aria-labelledby="photo-calories-title">
-    <h1 id="photo-calories-title">Photo Calorie Counter</h1>
-    <label className={styles.field} htmlFor="meal-photo">Upload food photo</label>
-    <input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={waiting}/>
-    <p className={styles.muted}>Your photo is sent to the AI provider to estimate the meal’s calories.</p>
+  return <section className={styles.card}>
+    {inDiary ? <h2>Log a food photo</h2> : <h1>Photo Calorie Counter</h1>}
+    <div className={styles.formGrid}>
+      {setDate && <Field name="Meal date" type="date" value={date} disabled={waiting}
+        onChange={value => { if (value) { setDate(value); setResult(null); } }}/>}
+      <label className={styles.field}>Photo meal category
+        <select value={meal} onChange={e => setMeal(e.target.value)} disabled={waiting}>
+          {meals.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+    </div>
+    <label className={styles.field} htmlFor={inputId}>Upload food photo</label>
+    <input id={inputId} type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={waiting}/>
+    <small>AI estimates the calories and automatically logs the meal for {date}.</small>
     <div role="status">
-      {waiting && <p>Estimating calories…</p>}
-      {calories !== null && <p className={styles.calorieResult}>About <strong>{number(calories, 0)} kcal</strong></p>}
+      {waiting && <p>Analyzing and logging meal…</p>}
+      {result && <>
+        <p className={styles.calorieResult}>About <strong>{number(mealCalories([result.entry]), 0)} kcal</strong></p>
+        <p>{result.duplicate ? 'Photo already logged' : 'Added to diary'} · {result.entry.date} · {mealTime.format(new Date(result.entry.createdAt))} IST · {result.entry.data.meal}</p>
+        <table className={styles.photoTable} aria-label="Foods identified in photo">
+          <thead><tr><th scope="col">Food item</th><th scope="col">Est. quantity</th><th scope="col">Calories</th></tr></thead>
+          <tbody>{result.entry.data.items.map((item, index) => <tr key={index}>
+            <td>{item.name}</td><td>{number(item.quantity, 2)} {item.unit}</td><td>{number(item.values.calories)} kcal</td>
+          </tr>)}</tbody>
+        </table>
+        {!inDiary && <p><strong>Daily summary</strong> · {result.entry.date} · {number(result.dailyCalories, 0)} kcal total</p>}
+      </>}
     </div>
     {error && <p className={styles.alert} role="alert">{error}</p>}
   </section>;
@@ -294,13 +321,12 @@ function Foods({ foods, onSave, remove, saving, setError }) {
     </section>
   </div>;
 }
-function Diary({ data, date, onSave, remove, setError, saving }) {
-  const [meal, setMeal] = useState(meals[0]);
+function Diary({ data, date, onSave, onPhotoSaved, remove, setError, saving }) {
+  const [meal, setMeal] = useState('Breakfast');
   const [items, setItems] = useState([blank()]);
   const [editing, setEditing] = useState(undefined);
   const [text, setText] = useState('');
   const [useAI, setAI] = useState(false);
-  const [file, setFile] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const [historyDate, setHistoryDate] = useState('');
   const [history, setHistory] = useState([]);
@@ -311,14 +337,13 @@ function Diary({ data, date, onSave, remove, setError, saving }) {
     setItems([blank()]);
     setSuggested(false);
   }
-  async function estimate(event, photo) {
+  async function estimate(event) {
     event.preventDefault();
     setWaiting(true);
     setError('');
     try {
-      const image = photo && await readMealPhoto(file);
       const result = await request(api, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'estimate', text, image, useAI }) });
+        body: JSON.stringify({ kind: 'estimate', text, useAI }) });
       setEditing(undefined);
       setItems(result.suggestions);
       setSuggested(true);
@@ -339,29 +364,40 @@ function Diary({ data, date, onSave, remove, setError, saving }) {
     <div className={styles.columns}>
       <section className={styles.card}>
         <h2>Food diary</h2>
-        {meals.map(name => <div className={styles.meal} key={name}>
-          <div className={styles.heading}><h3>{name}</h3><button type="button" onClick={() => { reset(); setMeal(name); }}>+ Log</button></div>
-          {rows.filter(row => row.data.meal === name).map(row => <article key={row.id} className={styles.entry}>
-            <div>{row.data.items.map((item, i) => <div key={i}>{item.name} <small>{item.quantity} {item.unit} · {number(item.values.calories)} kcal</small></div>)}</div>
+        {!rows.length && <p className={styles.muted}>No meals logged on this date.</p>}
+        {meals.map(name => {
+          const entries = rows.filter(row => row.data.meal === name);
+          if (!entries.length) return null;
+          return <div className={styles.meal} key={name}>
+          <h3>{name} <small>· {number(mealCalories(entries))} kcal</small></h3>
+          {entries.map(row => <article key={row.id} className={styles.entry}>
+            {row.hasPhoto && <a href={api + '?photo=' + row.id} target="_blank" rel="noreferrer" aria-label="Open meal photo">
+              {/* The protected photo endpoint uses the current Mayavi session. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.thumbnail} src={api + '?photo=' + row.id} alt="Meal photo" loading="lazy"/>
+            </a>}
+            <div className={styles.entryItems}>
+              {row.createdAt && <time dateTime={row.createdAt}>{mealTime.format(new Date(row.createdAt))} IST</time>}
+              {row.data.items.map((item, i) => <div key={i}>{item.name} <small>{number(item.quantity, 2)} {item.unit} · {number(item.values.calories)} kcal</small></div>)}
+            </div>
             <div className={styles.actions}>
               <button type="button" onClick={() => { setEditing(row.id); setMeal(name); setItems(row.data.items); setSuggested(false); }}>Edit</button>
               <button type="button" disabled={saving} onClick={() => onSave({ kind: 'favourite', sourceId: row.id })}>Favourite</button>
               <button type="button" disabled={saving} onClick={() => { if (confirm('Delete this meal?')) remove(row.id); }}>Delete</button>
             </div>
           </article>)}
-        </div>)}
+        </div>;
+        })}
       </section>
       <div className={styles.stack}>
+        <PhotoCalories key={date} date={date} onSaved={onPhotoSaved} inDiary/>
         <section className={styles.card}>
-          <h2>Describe or photograph a meal</h2>
-          <form onSubmit={e => estimate(e, false)} className={styles.stack}>
+          <h2>Describe a meal</h2>
+          <form onSubmit={estimate} className={styles.stack}>
             <Field name="Meal description" type="text" value={text} onChange={setText} placeholder="2 roti, 1 katori dal, 1 cup chai" maxLength={1200}/>
             <label className={styles.check}><input type="checkbox" checked={useAI} onChange={e => setAI(e.target.checked)}/> Use AI to interpret text</label>
             <div className={styles.actions}><button disabled={waiting || !text.trim()}>Estimate from text</button></div>
           </form>
-          <label className={styles.field}>Meal photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files[0])}/></label>
-          <button type="button" disabled={waiting || !file} onClick={e => estimate(e, true)}>Estimate from photo</button>
-          <small className={styles.muted}>AI requests send the meal description or photo to the AI provider for food and portion estimates.</small>
         </section>
         <form className={styles.card} onSubmit={async e => {
           e.preventDefault();
@@ -422,6 +458,7 @@ function Activity({ data, date, onSave, remove, saving }) {
 export default function HealthDashboard() {
   const [tab, setTab] = useState(tabs[0]);
   const [showDiary, setShowDiary] = useState(false);
+  const [photoDate, setPhotoDate] = useState(null);
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState('weekly');
   const [dark, setDark] = useState(false);
@@ -483,11 +520,14 @@ export default function HealthDashboard() {
       return false;
     } finally { setSaving(false); }
   }
+  function refreshAfterPhoto() {
+    setRefresh(value => value + 1);
+  }
   if (!showDiary && !signedOut) return <main className={styles.root} data-theme={dark ? 'dark' : 'light'}>
     <div className={styles.photoShell}>
       <header className={styles.top}><a href="/">← Mayavi</a></header>
-      <PhotoCalories/>
-      <button type="button" className={styles.diaryLink} onClick={() => setShowDiary(true)}>Open health diary</button>
+      <PhotoCalories date={date} setDate={value => { setDate(value); setPhotoDate(null); }} onSaved={setPhotoDate}/>
+      <button type="button" className={styles.diaryLink} onClick={() => { if (photoDate) setDate(photoDate); setTab(tabs[0]); setShowDiary(true); }}>Open health diary</button>
     </div>
   </main>;
 
@@ -500,14 +540,14 @@ export default function HealthDashboard() {
     <div className={styles.shell}>
       <header className={styles.top}>
         <a href="/">← Mayavi</a>
-        <div className={styles.actions}>{!signedOut && <button type="button" onClick={() => { setShowDiary(false); setError(''); }}>Photo calorie counter</button>}{data && <button type="button" onClick={logout}>Sign out</button>}
+        <div className={styles.actions}>{!signedOut && <button type="button" onClick={() => { setShowDiary(false); setPhotoDate(null); setError(''); }}>Photo calorie counter</button>}{data && <button type="button" onClick={logout}>Sign out</button>}
         <button type="button" onClick={() => {
           setDark(!dark);
           localStorage.setItem('mayavi-health-theme', dark ? 'light' : 'dark');
         }}>{dark ? 'Light mode' : 'Dark mode'}</button></div>
       </header>
       <div className={styles.hero}>
-        <div><p className={styles.brand}>MAYAVI HEALTH</p><h1>Calorie Counter &amp;<br/> Weight Tracker</h1></div>
+        <div><p className={styles.brand}>MAYAVI HEALTH</p><h1>Health Diary</h1></div>
         {data && <Field name="Diary date" type="date" value={date} onChange={value => { if (value) { setDate(value); setError(''); setNotice(''); } }}/>}
       </div>
       {error && <p role="alert" className={styles.alert}>{error}</p>}
@@ -520,7 +560,7 @@ export default function HealthDashboard() {
       {active && <>
         {(tab === 'Diary' || tab === 'Activity') && <div className={styles.stack}>
           <div className={styles.stats}>
-            {[['Consumed', number(day.calories, 0), 'kcal'], ['Target', number(target, 0), 'kcal'],
+            {[['Daily calories', number(day.calories, 0), 'kcal'], ['Target', number(target, 0), 'kcal'],
               ['Remaining', number(target == null || day.calories == null ? null : target - day.calories, 0), 'kcal'],
               ['Water', number(day.water), 'ml' + (active.profile?.waterTarget ? ' / ' + number(active.profile.waterTarget) + ' ml' : '')]].map(([name, value, unit]) =>
               <article key={name}><span>{name}</span><strong>{value}</strong><small>{unit}</small></article>)}
@@ -538,7 +578,7 @@ export default function HealthDashboard() {
                 <div key={name}><small>{name}</small><div><strong>{number(value)} {unit}</strong></div></div>)}
             </div></section>}
         </div>}
-        {tab === 'Diary' && <Diary key={date} data={active} date={date} onSave={mutate} remove={id => mutate(null, id)} setError={setError} saving={saving}/>}
+        {tab === 'Diary' && <Diary key={date} data={active} date={date} onSave={mutate} onPhotoSaved={refreshAfterPhoto} remove={id => mutate(null, id)} setError={setError} saving={saving}/>}
         {tab === 'Activity' && <Activity key={date} data={active} date={date} onSave={mutate} remove={id => mutate(null, id)} saving={saving}/>}
         {tab === 'Progress' && <Progress data={active} date={date} period={period} setPeriod={setPeriod}/>}
         {tab === 'Foods' && <Foods foods={active.foods} onSave={mutate} remove={id => mutate(null, id)} setError={setError} saving={saving}/>}

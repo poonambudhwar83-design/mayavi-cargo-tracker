@@ -32,13 +32,13 @@
 .top, .hero, .heading, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .top, .hero, .heading { justify-content: space-between; }
 .hero {
-  padding: clamp(20px, 5vw, 58px);
+  padding: 14px clamp(16px, 3vw, 30px);
   border-radius: 24px;
   background: radial-gradient(ellipse at 89% 10%, #3f785d, transparent 60%), #153e32;
   color: #fff;
   align-items: end;
 }
-.hero h1 { margin: 4px 0 0; font-family: Georgia, serif; font-weight: 500; font-size: clamp(34px, 6vw, 69px); line-height: 1.03; letter-spacing: -.035em; color: inherit; }
+.hero h1 { margin: 4px 0 0; font-family: Georgia, serif; font-weight: 500; font-size: clamp(27px, 4vw, 42px); line-height: 1.03; letter-spacing: -.035em; color: inherit; }
 .brand { color: #a9e5c6; font-weight: 750; font-size: 12px; letter-spacing: .2em; margin: 0; }
 .root h2, .root h3 { color: var(--ink); margin: 0; }
 .root h2 { font-size: 21px; letter-spacing: -.025em; }
@@ -125,3 +125,11 @@
 .calorieResult { margin: 16px 0 0; font-size: 1.25rem; }
 .calorieResult strong { font-size: 1.6rem; color: var(--accent); }
 .diaryLink { justify-self: start; }
+
+.thumbnail { display: block; width: 58px; height: 58px; border-radius: 7px; object-fit: cover; }
+.entryItems { flex: 1 1 145px; }
+.entryItems time { color: var(--muted); font-size: 12px; }
+
+.photoTable { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+.photoTable th, .photoTable td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.photoTable th:last-child, .photoTable td:last-child { text-align: right; }

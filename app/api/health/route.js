@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { catalog, parseMeal } from '../../../lib/health/catalog.mjs';
 import { dateValid, meals, reportDates, reportRows, today } from '../../../lib/health/model.mjs';
 import { estimatedFood, recordData, profileData } from '../../../lib/health/validation.mjs';
@@ -38,6 +38,16 @@ async function handle(request, action) {
 export function GET(request) {
   return handle(request, async (access, params) => {
     const { sql, owner } = access;
+    const photoId = params.get('photo');
+    if (photoId !== null) {
+      if (!isId(photoId)) return fail('Invalid record ID.');
+      const [row] = await sql`SELECT photo FROM mayavi_health_records
+        WHERE owner=${owner} AND id=${photoId}::uuid AND photo IS NOT NULL`;
+      if (!row) return fail('Photo not found.', 404);
+      const [type, base64] = row.photo.split(',');
+      return new Response(Buffer.from(base64, 'base64'), { headers: { ...headers,
+        'Content-Type': type.slice(5, -7), 'X-Content-Type-Options': 'nosniff' } });
+    }
     const date = params.get('date') || today();
     const period = params.get('period') || 'daily';
     let range;
@@ -87,11 +97,29 @@ export function POST(request) {
     if (kind === 'estimate') {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (text.length > 1200 || (!text && !body.image)) return fail('Enter meal text or choose a photo.');
+      const { image, meal } = body;
+      let photoHash;
+      const findPhoto = async () => (await sql.query(`SELECT ${rowFields} FROM mayavi_health_records
+        WHERE owner=$1 AND photo_hash=$2`, [owner, photoHash]))[0];
+      const photoResult = async (entry, duplicate) => {
+        const records = await readDays(sql, owner, entry.date, entry.date);
+        const [day] = reportRows(records, entry.date, entry.date);
+        return ok({ entry, duplicate, dailyCalories: day.calories, suggestions: entry.data.items });
+      };
+      if (image) {
+        if (!dateValid(date) || !meals.includes(meal)) return fail('Choose a valid date and meal.');
+        if (typeof image !== 'string' || image.length > 3900000 ||
+            !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image))
+          return fail('Choose a JPEG, PNG or WebP photo under 2.8 MB.');
+        photoHash = createHash('sha256').update(Buffer.from(image.split(',')[1], 'base64')).digest('hex');
+        const existing = await findPhoto();
+        if (existing) return photoResult(existing, true);
+      }
       let suggestions;
-      if (body.image || body.useAI) {
+      if (image || body.useAI) {
         try {
           const oidcToken = process.env.VERCEL === '1' ? request.headers.get('x-vercel-oidc-token') : '';
-          const items = await recognizeMeal(text, body.image, oidcToken);
+          const items = await recognizeMeal(text, image, oidcToken);
           suggestions = items.flatMap(item => {
             try {
               return [estimatedFood({ name: item.name, quantity: item.grams, estimatedValues: item.values })];
@@ -103,7 +131,16 @@ export function POST(request) {
       } else {
         suggestions = parseMeal(text, foodsFrom(await saved(access)));
       }
-      return suggestions.length ? ok({ suggestions }) : fail('No foods were identified. Try the manual food search.');
+      if (!suggestions.length) return fail('No foods were identified. Try the manual food search.');
+      if (!image) return ok({ suggestions });
+      const data = JSON.stringify({ meal, items: suggestions });
+      const [entry] = await sql`INSERT INTO mayavi_health_records(id,owner,kind,entry_date,data,photo,photo_hash)
+        VALUES(${randomUUID()}::uuid,${owner},'meal',${date}::date,${data}::jsonb,${image},${photoHash})
+        ON CONFLICT (owner, photo_hash) WHERE photo_hash IS NOT NULL DO NOTHING
+        RETURNING id, kind, entry_date::text AS date, created_at AS "createdAt", true AS "hasPhoto", data`;
+      if (entry) return photoResult(entry, false);
+      const existing = await findPhoto();
+      return existing ? photoResult(existing, true) : fail('The photo entry changed. Upload it again.', 409);
     }
     if (kind === 'favourite' || kind === 'repeat') {
       if (!isId(body.sourceId)) return fail('Select a previous meal.');
