@@ -113,3 +113,15 @@
   gap: 8px;
   margin: 8px 0;
 }
+
+.photoShell {
+  width: min(100%, 460px);
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.photoShell h1 { margin: 0 0 18px; font-size: clamp(24px, 5vw, 32px); }
+.photoShell input[type='file'] { width: 100%; }
+.calorieResult { margin: 16px 0 0; font-size: 1.25rem; }
+.calorieResult strong { font-size: 1.6rem; color: var(--accent); }
+.diaryLink { justify-self: start; }

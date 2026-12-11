@@ -20,6 +20,73 @@ async function request(url, options) {
   if (!response.ok) throw Object.assign(new Error(result.error || 'Mayavi Health is temporarily unavailable.'), { status: response.status });
   return result;
 }
+async function readMealPhoto(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
+    throw new Error('Choose a JPEG, PNG or WebP photo.');
+  let photo = file;
+  if (file.size > 2800000) {
+    const bitmap = await createImageBitmap(file).catch(() => {
+      throw new Error('This photo could not be opened. Try another JPEG, PNG or WebP.');
+    });
+    try {
+      const ratio = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      photo = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .82));
+    } finally {
+      bitmap.close();
+    }
+    if (!photo || photo.size > 2800000) throw new Error('Choose a smaller photo.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('The photo could not be read.'));
+    reader.readAsDataURL(photo);
+  });
+}
+
+function PhotoCalories() {
+  const [calories, setCalories] = useState(null);
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState('');
+
+  async function upload(event) {
+    const file = event.currentTarget.files[0];
+    event.currentTarget.value = '';
+    if (!file || waiting) return;
+    setWaiting(true);
+    setCalories(null);
+    setError('');
+    try {
+      const image = await readMealPhoto(file);
+      const { suggestions } = await request(api, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'estimate', image }),
+      });
+      setCalories(suggestions.reduce((total, item) => total + item.values.calories, 0));
+    } catch (error) {
+      setError(error.status === 403 ? 'Sign in to Mayavi as admin and try again.' : error.message);
+    } finally {
+      setWaiting(false);
+    }
+  }
+
+  return <section className={styles.card} aria-labelledby="photo-calories-title">
+    <h1 id="photo-calories-title">Photo Calorie Counter</h1>
+    <label className={styles.field} htmlFor="meal-photo">Upload food photo</label>
+    <input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={waiting}/>
+    <p className={styles.muted}>Your photo is sent to the AI provider to estimate the meal’s calories.</p>
+    <div role="status">
+      {waiting && <p>Estimating calories…</p>}
+      {calories !== null && <p className={styles.calorieResult}>About <strong>{number(calories, 0)} kcal</strong></p>}
+    </div>
+    {error && <p className={styles.alert} role="alert">{error}</p>}
+  </section>;
+}
+
 function Field({ name, value, onChange, type = 'number', ...props }) {
   return <label className={styles.field}>{name}<input type={type} value={value ?? ''} onChange={event => onChange(event.target.value)}
     {...(type === 'number' ? { min: 0, step: 'any' } : {})} {...props}/></label>;
@@ -249,13 +316,7 @@ function Diary({ data, date, onSave, remove, setError, saving }) {
     setWaiting(true);
     setError('');
     try {
-      if (photo && file.size > 2800000) throw new Error('Choose a photo under 2.8 MB.');
-      const image = photo && await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('The photo could not be read.'));
-        reader.readAsDataURL(file);
-      });
+      const image = photo && await readMealPhoto(file);
       const result = await request(api, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind: 'estimate', text, image, useAI }) });
       setEditing(undefined);
@@ -360,6 +421,7 @@ function Activity({ data, date, onSave, remove, saving }) {
 
 export default function HealthDashboard() {
   const [tab, setTab] = useState(tabs[0]);
+  const [showDiary, setShowDiary] = useState(false);
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState('weekly');
   const [dark, setDark] = useState(false);
@@ -376,12 +438,12 @@ export default function HealthDashboard() {
       (!localStorage.getItem('mayavi-health-theme') && matchMedia('(prefers-color-scheme: dark)').matches));
   }, []);
   useEffect(() => {
-    if (signedOut) return;
+    if (signedOut || !showDiary) return;
     let current = true;
     request(query).then(result => { if (current) setData({ ...result, query }); })
       .catch(error => { if (current) { setData(null); setError(error.message); } });
     return () => { current = false; };
-  }, [query, refresh, signedOut]);
+  }, [query, refresh, signedOut, showDiary]);
 
   useEffect(() => {
     function refreshOnReturn(event) {
@@ -421,6 +483,14 @@ export default function HealthDashboard() {
       return false;
     } finally { setSaving(false); }
   }
+  if (!showDiary && !signedOut) return <main className={styles.root} data-theme={dark ? 'dark' : 'light'}>
+    <div className={styles.photoShell}>
+      <header className={styles.top}><a href="/">← Mayavi</a></header>
+      <PhotoCalories/>
+      <button type="button" className={styles.diaryLink} onClick={() => setShowDiary(true)}>Open health diary</button>
+    </div>
+  </main>;
+
   const active = data?.query === query ? data : null;
   const day = active?.report.at(-1);
   const target = active?.profile?.targets.calories;
@@ -430,7 +500,7 @@ export default function HealthDashboard() {
     <div className={styles.shell}>
       <header className={styles.top}>
         <a href="/">← Mayavi</a>
-        <div className={styles.actions}>{data && <button type="button" onClick={logout}>Sign out</button>}
+        <div className={styles.actions}>{!signedOut && <button type="button" onClick={() => { setShowDiary(false); setError(''); }}>Photo calorie counter</button>}{data && <button type="button" onClick={logout}>Sign out</button>}
         <button type="button" onClick={() => {
           setDark(!dark);
           localStorage.setItem('mayavi-health-theme', dark ? 'light' : 'dark');
