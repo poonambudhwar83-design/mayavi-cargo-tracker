@@ -53,9 +53,14 @@ test('PDF and Excel exports are readable and include the filtered dates', async 
   const [pdf] = await exportReport('pdf', rows);
   const { PDFDocument } = await import('pdf-lib');
   assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2);
-  const meal = { kind: 'meal', date: '2028-02-29', createdAt: '2028-02-29T08:30:00Z',
+  const meal = { id: 'rice-photo', hasPhoto: true, kind: 'meal', date: '2028-02-29', createdAt: '2028-02-29T08:30:00Z',
     data: { meal: 'Lunch', items: [{ name: 'Rice', quantity: 100, unit: 'g', values: { calories: 130 } }] } };
-  const [xlsx] = await exportReport('xlsx', rows, [meal, { kind: 'water' }]);
+  const { default: sharp } = await import('sharp');
+  const photo = await sharp({ create: { width: 30, height: 20, channels: 3, background: '#abcd12' } }).webp().toBuffer();
+  const [xlsx] = await exportReport('xlsx', rows, [meal, { kind: 'water' }], async id => {
+    assert.equal(id, meal.id);
+    return 'data:image/webp;base64,' + photo.toString('base64');
+  });
   const { default: ExcelJS } = await import('exceljs');
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(xlsx);
@@ -63,6 +68,10 @@ test('PDF and Excel exports are readable and include the filtered dates', async 
   const foodLog = book.getWorksheet('Food log');
   assert.deepEqual(foodLog.getRow(2).values.slice(1), ['2028-02-29', '2:00 pm', 'Lunch', 'Rice', 100, 'g', 130]);
   assert.equal(foodLog.rowCount, 2);
+  const [image] = foodLog.getImages();
+  assert.equal(image.range.tl.nativeCol, 7);
+  assert.equal(image.range.tl.nativeRow, 1);
+  assert.equal((await sharp(book.getImage(image.imageId).buffer).metadata()).format, 'jpeg');
 });
 
 test('read, mutation, report and estimate endpoints deny signed-out access', async () => {

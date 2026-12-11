@@ -16,6 +16,11 @@ const isId = id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0
 
 const saved = ({ sql, owner }) => sql.query(`SELECT ${rowFields} FROM mayavi_health_records
   WHERE owner=$1 AND entry_date IS NULL ORDER BY created_at, id`, [owner]);
+async function readPhoto({ sql, owner }, id) {
+  const [row] = await sql`SELECT photo FROM mayavi_health_records
+    WHERE owner=${owner} AND id=${id}::uuid AND photo IS NOT NULL`;
+  return row?.photo;
+}
 const foodsFrom = records => [...catalog, ...records.filter(row => row.kind === 'food').map(row => ({ ...row.data, id: row.id }))];
 
 async function handle(request, action) {
@@ -41,10 +46,9 @@ export function GET(request) {
     const photoId = params.get('photo');
     if (photoId !== null) {
       if (!isId(photoId)) return fail('Invalid record ID.');
-      const [row] = await sql`SELECT photo FROM mayavi_health_records
-        WHERE owner=${owner} AND id=${photoId}::uuid AND photo IS NOT NULL`;
-      if (!row) return fail('Photo not found.', 404);
-      const [type, base64] = row.photo.split(',');
+      const photo = await readPhoto(access, photoId);
+      if (!photo) return fail('Photo not found.', 404);
+      const [type, base64] = photo.split(',');
       return new Response(Buffer.from(base64, 'base64'), { headers: { ...headers,
         'Content-Type': type.slice(5, -7), 'X-Content-Type-Options': 'nosniff' } });
     }
@@ -64,7 +68,7 @@ export function GET(request) {
     const format = params.get('format');
     if (format) {
       if (!['pdf', 'xlsx'].includes(format)) return fail('Choose PDF or Excel.');
-      const [bytes, contentType] = await exportReport(format, report, records);
+      const [bytes, contentType] = await exportReport(format, report, records, id => readPhoto(access, id));
       return new Response(new Uint8Array(bytes), { headers: { ...headers, 'Content-Type': contentType,
         'Content-Disposition': `attachment; filename="mayavi-health-${range[0]}-${date}.${format}"` } });
     }

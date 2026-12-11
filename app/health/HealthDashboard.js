@@ -7,6 +7,7 @@ import { estimatedFood, estimatedMacros } from '../../lib/health/validation.mjs'
 import styles from './health.module.css';
 
 const api = '/api/health';
+const excelLogUrl = date => api + '?' + new URLSearchParams({ date, format: 'xlsx' });
 const blank = () => ({ foodId: '', quantity: 100, unit: 'g' });
 const number = (v, digits = 1) => v == null ? '—' : Number(v.toFixed(digits)).toLocaleString('en-IN');
 const mealCalories = rows => rows.reduce((total, row) =>
@@ -118,7 +119,7 @@ function SavedFoodLog({ data, date, error }) {
   return <section className={styles.card} aria-labelledby="saved-food-title">
     <div className={styles.heading}>
       <h2 id="saved-food-title">Saved food log · {date}</h2>
-      {rows.length > 0 && <a href={api + '?' + new URLSearchParams({ date, format: 'xlsx' })}>Download Excel</a>}
+      {rows.length > 0 && <a href={excelLogUrl(date)}>Download Excel</a>}
     </div>
     {error && <p className={styles.alert} role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading saved meals…</p>}
@@ -394,7 +395,9 @@ function Diary({ data, date, onSave, onPhotoSaved, remove, setError, saving }) {
   return <div className={styles.stack}>
     <div className={styles.columns}>
       <section className={styles.card}>
-        <h2>Food diary</h2>
+        <div className={styles.heading}><h2>Food diary</h2>
+          {rows.length > 0 && <a href={excelLogUrl(date)}>Download Excel with photos</a>}
+        </div>
         {!rows.length && <p className={styles.muted}>No meals logged on this date.</p>}
         {meals.map(name => {
           const entries = rows.filter(row => row.data.meal === name);
