@@ -704,7 +704,8 @@ async function handle(mawb,fallback={}){
     if(!result.ok)return Response.json({ok:false,mawb,airline,
       trackingError:result.reason,officialTracker:airline.url},{status:503});
     return Response.json({ok:true,mawb,version:VERSION,provider:result.shipment.source,
-      shipment:result.shipment,serverSaved:false});
+      shipment:result.shipment,serverSaved:false,liveTracking:true,
+      verification:{officialPage:airline.url,liveVerified:true}});
   }
 
   if(mawb.startsWith('807-')||mawb.startsWith('900-')){
