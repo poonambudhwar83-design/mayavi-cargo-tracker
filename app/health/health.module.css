@@ -115,7 +115,7 @@
 }
 
 .photoShell {
-  width: min(100%, 460px);
+  width: min(100%, 960px);
   margin: 0 auto;
   display: grid;
   gap: 16px;
@@ -133,3 +133,14 @@
 .photoTable { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
 .photoTable th, .photoTable td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 .photoTable th:last-child, .photoTable td:last-child { text-align: right; }
+
+.photoUpload { width: min(100%, 460px); }
+.foodSheetScroll { overflow: auto; max-height: 420px; }
+.foodSheet { width: 100%; min-width: 670px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.foodSheet th, .foodSheet td { padding: 7px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; }
+.foodSheet tr > :first-child { border-left: 1px solid var(--line); }
+.foodSheet td[rowspan] { vertical-align: top; }
+.foodSheet thead th { position: sticky; top: 0; background: var(--accent); color: var(--on-accent); }
+.foodSheet tbody tr:nth-child(even) { background: var(--raised); }
+.foodSheet tfoot :is(th, td) { background: var(--raised); font-weight: 700; }
+.foodSheet .numeric { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -64,7 +64,7 @@ export function GET(request) {
     const format = params.get('format');
     if (format) {
       if (!['pdf', 'xlsx'].includes(format)) return fail('Choose PDF or Excel.');
-      const [bytes, contentType] = await exportReport(format, report);
+      const [bytes, contentType] = await exportReport(format, report, records);
       return new Response(new Uint8Array(bytes), { headers: { ...headers, 'Content-Type': contentType,
         'Content-Disposition': `attachment; filename="mayavi-health-${range[0]}-${date}.${format}"` } });
     }

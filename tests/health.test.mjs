@@ -53,11 +53,16 @@ test('PDF and Excel exports are readable and include the filtered dates', async 
   const [pdf] = await exportReport('pdf', rows);
   const { PDFDocument } = await import('pdf-lib');
   assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2);
-  const [xlsx] = await exportReport('xlsx', rows);
+  const meal = { kind: 'meal', date: '2028-02-29', createdAt: '2028-02-29T08:30:00Z',
+    data: { meal: 'Lunch', items: [{ name: 'Rice', quantity: 100, unit: 'g', values: { calories: 130 } }] } };
+  const [xlsx] = await exportReport('xlsx', rows, [meal, { kind: 'water' }]);
   const { default: ExcelJS } = await import('exceljs');
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(xlsx);
   assert.equal(book.getWorksheet('Daily totals').getCell('A30').value, '2028-02-29');
+  const foodLog = book.getWorksheet('Food log');
+  assert.deepEqual(foodLog.getRow(2).values.slice(1), ['2028-02-29', '2:00 pm', 'Lunch', 'Rice', 100, 'g', 130]);
+  assert.equal(foodLog.rowCount, 2);
 });
 
 test('read, mutation, report and estimate endpoints deny signed-out access', async () => {

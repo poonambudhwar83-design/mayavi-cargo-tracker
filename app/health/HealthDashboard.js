@@ -101,16 +101,47 @@ function PhotoCalories({ date, setDate, onSaved, inDiary = false }) {
       {result && <>
         <p className={styles.calorieResult}>About <strong>{number(mealCalories([result.entry]), 0)} kcal</strong></p>
         <p>{result.duplicate ? 'Photo already logged' : 'Added to diary'} · {result.entry.date} · {mealTime.format(new Date(result.entry.createdAt))} IST · {result.entry.data.meal}</p>
-        <table className={styles.photoTable} aria-label="Foods identified in photo">
+        {inDiary && <table className={styles.photoTable} aria-label="Foods identified in photo">
           <thead><tr><th scope="col">Food item</th><th scope="col">Est. quantity</th><th scope="col">Calories</th></tr></thead>
           <tbody>{result.entry.data.items.map((item, index) => <tr key={index}>
             <td>{item.name}</td><td>{number(item.quantity, 2)} {item.unit}</td><td>{number(item.values.calories)} kcal</td>
           </tr>)}</tbody>
-        </table>
-        {!inDiary && <p><strong>Daily summary</strong> · {result.entry.date} · {number(result.dailyCalories, 0)} kcal total</p>}
+        </table>}
       </>}
     </div>
     {error && <p className={styles.alert} role="alert">{error}</p>}
+  </section>;
+}
+
+function SavedFoodLog({ data, date, error }) {
+  const rows = data?.records.filter(row => row.kind === 'meal') ?? [];
+  return <section className={styles.card} aria-labelledby="saved-food-title">
+    <div className={styles.heading}>
+      <h2 id="saved-food-title">Saved food log · {date}</h2>
+      {rows.length > 0 && <a href={api + '?' + new URLSearchParams({ date, format: 'xlsx' })}>Download Excel</a>}
+    </div>
+    {error && <p className={styles.alert} role="alert">{error}</p>}
+    {!data && !error && <p role="status">Loading saved meals…</p>}
+    {data && !rows.length && <p className={styles.muted}>No meals logged on this date.</p>}
+    {rows.length > 0 && <div className={styles.foodSheetScroll} tabIndex={0} role="region" aria-label="Scrollable food log">
+      <table className={styles.foodSheet} aria-labelledby="saved-food-title">
+        <thead><tr>{['Date', 'Time (IST)', 'Meal', 'Food item', 'Est. quantity', 'Calories (kcal)', 'Photo']
+          .map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+        <tbody>{rows.flatMap(row => row.data.items.map((item, index) => <tr key={row.id + '-' + index}>
+          <td>{row.date}</td>
+          <td>{row.createdAt ? <time dateTime={row.createdAt}>{mealTime.format(new Date(row.createdAt))}</time> : '—'}</td>
+          <td>{row.data.meal}</td>
+          <td>{item.name}</td>
+          <td className={styles.numeric}>{number(item.quantity, 2)} {item.unit}</td>
+          <td className={styles.numeric}>{number(item.values.calories, 2)}</td>
+          {index === 0 && <td rowSpan={row.data.items.length}>{row.hasPhoto
+            ? <a href={api + '?photo=' + row.id} target="_blank" rel="noreferrer" aria-label={'View photo for ' + row.data.meal}>View</a>
+            : '—'}</td>}
+        </tr>))}</tbody>
+        <tfoot><tr><th scope="row" colSpan={5}>Daily calorie total</th>
+          <td className={styles.numeric}>{number(data.report.at(-1).calories, 2)}</td><td/></tr></tfoot>
+      </table>
+    </div>}
   </section>;
 }
 
@@ -458,7 +489,6 @@ function Activity({ data, date, onSave, remove, saving }) {
 export default function HealthDashboard() {
   const [tab, setTab] = useState(tabs[0]);
   const [showDiary, setShowDiary] = useState(false);
-  const [photoDate, setPhotoDate] = useState(null);
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState('weekly');
   const [dark, setDark] = useState(false);
@@ -468,19 +498,19 @@ export default function HealthDashboard() {
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [signedOut, setSignedOut] = useState(false);
-  const query = api + '?' + new URLSearchParams({ date, period: tab === 'Progress' ? period : 'daily' });
+  const query = api + '?' + new URLSearchParams({ date, period: showDiary && tab === 'Progress' ? period : 'daily' });
 
   useEffect(() => {
     setDark(localStorage.getItem('mayavi-health-theme') === 'dark' ||
       (!localStorage.getItem('mayavi-health-theme') && matchMedia('(prefers-color-scheme: dark)').matches));
   }, []);
   useEffect(() => {
-    if (signedOut || !showDiary) return;
+    if (signedOut) return;
     let current = true;
     request(query).then(result => { if (current) setData({ ...result, query }); })
       .catch(error => { if (current) { setData(null); setError(error.message); } });
     return () => { current = false; };
-  }, [query, refresh, signedOut, showDiary]);
+  }, [query, refresh, signedOut]);
 
   useEffect(() => {
     function refreshOnReturn(event) {
@@ -520,18 +550,22 @@ export default function HealthDashboard() {
       return false;
     } finally { setSaving(false); }
   }
-  function refreshAfterPhoto() {
+  function refreshAfterPhoto(savedDate) {
+    setDate(savedDate);
     setRefresh(value => value + 1);
   }
+  const active = data?.query === query ? data : null;
   if (!showDiary && !signedOut) return <main className={styles.root} data-theme={dark ? 'dark' : 'light'}>
     <div className={styles.photoShell}>
       <header className={styles.top}><a href="/">← Mayavi</a></header>
-      <PhotoCalories date={date} setDate={value => { setDate(value); setPhotoDate(null); }} onSaved={setPhotoDate}/>
-      <button type="button" className={styles.diaryLink} onClick={() => { if (photoDate) setDate(photoDate); setTab(tabs[0]); setShowDiary(true); }}>Open health diary</button>
+      <div className={styles.photoUpload}>
+        <PhotoCalories date={date} setDate={value => { setError(''); setDate(value); }} onSaved={refreshAfterPhoto}/>
+      </div>
+      <SavedFoodLog data={active} date={date} error={error}/>
+      <button type="button" className={styles.diaryLink} onClick={() => { setTab(tabs[0]); setShowDiary(true); }}>Open health diary</button>
     </div>
   </main>;
 
-  const active = data?.query === query ? data : null;
   const day = active?.report.at(-1);
   const target = active?.profile?.targets.calories;
   const weight = active?.latestWeight ?? active?.profile?.currentWeight;
@@ -540,7 +574,7 @@ export default function HealthDashboard() {
     <div className={styles.shell}>
       <header className={styles.top}>
         <a href="/">← Mayavi</a>
-        <div className={styles.actions}>{!signedOut && <button type="button" onClick={() => { setShowDiary(false); setPhotoDate(null); setError(''); }}>Photo calorie counter</button>}{data && <button type="button" onClick={logout}>Sign out</button>}
+        <div className={styles.actions}>{!signedOut && <button type="button" onClick={() => { setShowDiary(false); setError(''); }}>Photo calorie counter</button>}{data && <button type="button" onClick={logout}>Sign out</button>}
         <button type="button" onClick={() => {
           setDark(!dark);
           localStorage.setItem('mayavi-health-theme', dark ? 'light' : 'dark');
