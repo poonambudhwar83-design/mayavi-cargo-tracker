@@ -1,3 +1,4 @@
+import { atlasMovement } from '../../../../lib/atlasMovement.js';
 import { createHash } from 'node:crypto';
 import { refreshScope } from '../../../../lib/autoRefreshScope.js';
 import { enforceSaudiaArrivalEvidence } from '../../../../lib/saudiaTransitGuard.js';
@@ -41,6 +42,7 @@ function explicitViaForStatus(row={}){
 function businessStatus(raw='',timingStatus='',arrivalIsActual=false,mawb='',row={}){
   const s=String(raw||'').toUpperCase();
 
+  if(mawb.startsWith('369-') && s)return s;
   // AIR INDIA: official Activity View movement always wins over ETA/timing calculations.
   // Keep actual Activity View stages: Manifested, Build Up, FOW, Accepted, Executed, Booked
   // Departed = IN TRANSIT
@@ -94,8 +96,8 @@ function decorateTiming(existing={},incoming={}){
   const mawb=normalize(incoming.mawb||existing.mawb||incoming.awb||existing.awb)||incoming.mawb||existing.mawb||'';
   const clearArrival=incoming.arrivalVerifiedAbsent===true;
   const clearUnverifiedEta=clearArrival&&(mawb.startsWith('065-')||isAirIndia(mawb));
-  const scheduledArrivalDate=clearUnverifiedEta?'':(incoming.scheduledArrivalDate||existing.scheduledArrivalDate||incoming.arrivalDate||existing.arrivalDate||'');
-  const scheduledArrivalTime=clearUnverifiedEta?'':(incoming.scheduledArrivalTime||existing.scheduledArrivalTime||incoming.arrivalTime||existing.arrivalTime||'');
+  const scheduledArrivalDate=clearUnverifiedEta?'':(incoming.scheduledArrivalDate||existing.scheduledArrivalDate||(mawb.startsWith('369-')?'':incoming.arrivalDate||existing.arrivalDate)||'');
+  const scheduledArrivalTime=clearUnverifiedEta?'':(incoming.scheduledArrivalTime||existing.scheduledArrivalTime||(mawb.startsWith('369-')?'':incoming.arrivalTime||existing.arrivalTime)||'');
   const arrivalDate=clearArrival?'':(incoming.arrivalDate||existing.arrivalDate||'');
   // Flydubai may confirm final RCF without an actual clock: never carry the
   // previous ETA into the actual arrival-time cell.
@@ -107,7 +109,7 @@ function decorateTiming(existing={},incoming={}){
   const arrivalIsActual=clearArrival?false:(incomingActualKnown?incoming.arrivalIsActual===true:existing.arrivalIsActual===true);
   const planned=dateTimeValue(scheduledArrivalDate,scheduledArrivalTime),current=dateTimeValue(arrivalDate,arrivalTime);
   let timingDeltaMinutes=null,timingStatus='';
-  if(planned&&current){timingDeltaMinutes=Math.round((current-planned)/60000);timingStatus=timingDeltaMinutes>60?'DELAYED':timingDeltaMinutes<-60?'EARLY':'ON TIME';}
+  if(planned&&current&&(!mawb.startsWith('369-')||arrivalIsActual)){timingDeltaMinutes=Math.round((current-planned)/60000);timingStatus=timingDeltaMinutes>60?'DELAYED':timingDeltaMinutes<-60?'EARLY':'ON TIME';}
   const combined={...existing,...incoming,mawb,shipmentType,arrivalDate,arrivalTime,arrivalIsActual};
   let status=businessStatus(incoming.status||existing.status||'',timingStatus,arrivalIsActual,mawb,combined);
   if(!isAirIndia(mawb)&&isFiveAirline(mawb)&&!arrivalIsActual&&(arrivalDate||arrivalTime)&&status==='BOOKED')status='IN TRANSIT';
@@ -209,7 +211,7 @@ export async function GET(request){
 
     let next;
     if(track?.ok&&track.shipment){
-      next=decorateTiming(existing,{...track.shipment,mawb,shipmentType:shipmentTypeOf(existing.shipmentType),clientName:existing.clientName||existing.client||'',enteredBy:existing.enteredBy||'',enteredByUsername:existing.enteredByUsername||'',enteredAt:existing.enteredAt||'',mailSent:existing.mailSent===true,lastChecked:new Date().toISOString(),trackingError:'',manualHint:'',backendAutoRefresh:true,backendAutoRefreshAttempts:trackAttempts||1,backendOcrUsed:Boolean(track.screenshotOcrUsed),backendScreenshotCaptured:Boolean(track.screenshotCaptured)});
+      next=decorateTiming(existing,{...(mawb.startsWith('369-')?atlasMovement(existing,track.shipment):track.shipment),mawb,shipmentType:shipmentTypeOf(existing.shipmentType),clientName:existing.clientName||existing.client||'',enteredBy:existing.enteredBy||'',enteredByUsername:existing.enteredByUsername||'',enteredAt:existing.enteredAt||'',mailSent:existing.mailSent===true,lastChecked:new Date().toISOString(),trackingError:'',manualHint:'',backendAutoRefresh:true,backendAutoRefreshAttempts:trackAttempts||1,backendOcrUsed:Boolean(track.screenshotOcrUsed),backendScreenshotCaptured:Boolean(track.screenshotCaptured)});
     }else{
       next=decorateTiming(existing,{mawb,status:existing.status||'BOOKED',lastChecked:new Date().toISOString(),trackingError:trackError||track?.trackingError||track?.error||'Auto refresh failed',backendAutoRefresh:true,backendAutoRefreshAttempts:trackAttempts||0});
     }

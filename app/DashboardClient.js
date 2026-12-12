@@ -1,4 +1,5 @@
 'use client';
+import { atlasMovement } from '../lib/atlasMovement.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { airlineForMawb, CONFIGURED_PREFIXES } from '../lib/airlines.js';
 import { normalizeExportTimesToIst } from '../lib/exportIst.js';
@@ -131,6 +132,7 @@ function viaForRow(row={}){
 function businessStatus(raw='',timingStatus='',arrivalDate='',mawb='',row={}){
   const s=String(raw||'').toUpperCase();
   const n=normalize(mawb);
+  if(n.startsWith('369-') && s)return s;
   // An independent Air India physical part never inherits a whole-master
   // offload warning. 35 pcs DEPARTED and 6 pcs OFFLOADED are separate rows.
   if(n.startsWith('098-')&&row._partKey){
@@ -225,6 +227,7 @@ function expectedArrivalLabel(row={}){
   // A physical cargo ARR event always wins over older flight timetable ETA.
   if(row.arrivalIsActual===true||row._partArrivalConfirmed===true)return'';
   if(row.arrivalEstimate!==true)return'';
+  if(digits(row.mawb).startsWith('369'))return 'EXPECTED ARRIVAL • IST';
   if(digits(row.mawb).startsWith('057')&&row.trackingError)return'LAST SAVED ETA • LIVE TRACKING UNAVAILABLE';
   if(digits(row.mawb).startsWith('098')&&String(row.arrivalTimeSource||'').includes('Air India AWB Tracking View'))return'TRACKING VIEW FLIGHT ETA • CARGO NOT ARRIVED';
   if(digits(row.mawb).startsWith('098')&&row.airIndiaEtaAssignmentConfirmed===false)return'PROVISIONAL FLIGHT SCHEDULE • AWB NOT MANIFESTED';
@@ -315,8 +318,8 @@ function decorateTiming(existing={},incoming={}){
     merged.arrivalTimeZone=merged.scheduledArrivalTimeZone||merged.arrivalTimeZone;
     merged.arrivalEstimate=true;merged.arrivalVerifiedAbsent=false;
   }
-  const scheduledArrivalDate=merged.scheduledArrivalDate||merged.arrivalDate||'';
-  const scheduledArrivalTime=merged.scheduledArrivalTime||merged.arrivalTime||'';
+  const scheduledArrivalDate=merged.scheduledArrivalDate||(rowMawb.startsWith('369-')?'':merged.arrivalDate)||'';
+  const scheduledArrivalTime=merged.scheduledArrivalTime||(rowMawb.startsWith('369-')?'':merged.arrivalTime)||'';
   const saudiaMawb=normalize(rowMawb).startsWith('065-');
   const saudiaFlightDate=String(merged.flightDate||'').match(/^(20\d{2}-\d{2}-\d{2})/)?.[1]||'';
   const hasIncomingArrivalDate=Object.prototype.hasOwnProperty.call(incoming,'arrivalDate');
@@ -327,7 +330,7 @@ function decorateTiming(existing={},incoming={}){
   const planned=dateTimeValue(scheduledArrivalDate,scheduledArrivalTime);
   const current=dateTimeValue(arrivalDate,arrivalTime);
   let timingDeltaMinutes=null,timingStatus='';
-  if(planned&&current){
+  if(planned&&current&&(!rowMawb.startsWith('369-')||merged.arrivalIsActual)){
     timingDeltaMinutes=Math.round((current-planned)/60000);
     timingStatus=timingDeltaMinutes>60?'DELAYED':timingDeltaMinutes<-60?'EARLY':'ON TIME';
   }
@@ -1219,7 +1222,9 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
      if(s[field]===undefined||s[field]===null||s[field]==='')
        live[field]=field==='flightSchedule'?[]:'';
    }
- }if(digits(row.mawb).startsWith('160'))live=preserveCathayFlight(row,live,row.mawb);next=decorateTiming(row,{...live,shipmentType:row.shipmentType,clientName:row.clientName,companyType:row.companyType||'',companyName:row.companyName||'',goodsDescription:row.goodsDescription||'',enteredBy:row.enteredBy,enteredByUsername:row.enteredByUsername,enteredAt:row.enteredAt,mailSent:isImportLikeType(row.shipmentType)?row.mailSent:undefined,mailUpdatedAt:isImportLikeType(row.shipmentType)?(row.mailUpdatedAt||''):undefined,customsCleared:isImportLikeType(row.shipmentType)?row.customsCleared===true:undefined,masterCopyReceived:isExportLikeType(row.shipmentType)?row.masterCopyReceived===true:undefined,lastChecked:new Date().toISOString(),trackingError:'',manualHint:''});if(normalize(row.mawb).startsWith('098-')){if(s.arrivalVerifiedAbsent===true){next.arrivalDate='';next.arrivalTime='';next.scheduledArrivalDate='';next.scheduledArrivalTime='';next.mailTime='';next.arrivalIsActual=false;}if(s.arrivalDate)next.arrivalDate=s.arrivalDate;if(s.arrivalTime)next.arrivalTime=s.arrivalTime;next.arrivalIsActual=s.arrivalIsActual===true;if(s.arrivalTimeZone)next.arrivalTimeZone=s.arrivalTimeZone;if(s.arrivalTimeSource)next.arrivalTimeSource=s.arrivalTimeSource;next.mailTime=isImportLikeType(next.shipmentType)?mailTimeFrom(next.arrivalDate,next.arrivalTime):next.mailTime;}if(normalize(row.mawb).startsWith('065-')){next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}if(saudiaDis){next.flightNo='';next.flightDate='';next.arrivalDate='';next.arrivalTime='';next.mailTime='';next.arrivalIsActual=false;next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';next.remarks=live.remarks||'Offloaded / not loaded to flight';}else if(normalize(row.mawb).startsWith('065-')&&!s.flightNo&&!s.arrivalDate&&!s.arrivalTime){next.flightNo='';next.flightDate='';next.arrivalDate='';next.arrivalTime='';next.mailTime='';next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}else if(s.arrivalIsActual===true){next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}setRows(r=>r.map((x,i)=>i===index?next:x))}catch(e){const p=e.payload||{};const retained=decorateTiming(row,{status:row.status||'BOOKED',officialTracker:airlineForMawb(row.mawb)?.url||p.officialTracker||row.officialTracker,manualHint:p.manualHint||row.manualHint,trackingError:e.message,lastChecked:new Date().toISOString()});setRows(r=>r.map((x,i)=>i===index?retained:x));if(!silent)setNote(p.manualHint?`${row.mawb}: ${p.manualHint}`:'Auto refresh had an issue; last verified details and status were retained.');return}try{await persistRow(next);setShared(true);if(!silent)setNote(`${row.mawb} refreshed and shared.`)}catch(e){setShared(false);if(!silent)setNote(`${row.mawb} refreshed. Live details retained; shared save needs a valid login session.`)}}
+ }
+ if(digits(row.mawb).startsWith('369'))live=atlasMovement(row,live);
+ if(digits(row.mawb).startsWith('160'))live=preserveCathayFlight(row,live,row.mawb);next=decorateTiming(row,{...live,shipmentType:row.shipmentType,clientName:row.clientName,companyType:row.companyType||'',companyName:row.companyName||'',goodsDescription:row.goodsDescription||'',enteredBy:row.enteredBy,enteredByUsername:row.enteredByUsername,enteredAt:row.enteredAt,mailSent:isImportLikeType(row.shipmentType)?row.mailSent:undefined,mailUpdatedAt:isImportLikeType(row.shipmentType)?(row.mailUpdatedAt||''):undefined,customsCleared:isImportLikeType(row.shipmentType)?row.customsCleared===true:undefined,masterCopyReceived:isExportLikeType(row.shipmentType)?row.masterCopyReceived===true:undefined,lastChecked:new Date().toISOString(),trackingError:'',manualHint:''});if(normalize(row.mawb).startsWith('098-')){if(s.arrivalVerifiedAbsent===true){next.arrivalDate='';next.arrivalTime='';next.scheduledArrivalDate='';next.scheduledArrivalTime='';next.mailTime='';next.arrivalIsActual=false;}if(s.arrivalDate)next.arrivalDate=s.arrivalDate;if(s.arrivalTime)next.arrivalTime=s.arrivalTime;next.arrivalIsActual=s.arrivalIsActual===true;if(s.arrivalTimeZone)next.arrivalTimeZone=s.arrivalTimeZone;if(s.arrivalTimeSource)next.arrivalTimeSource=s.arrivalTimeSource;next.mailTime=isImportLikeType(next.shipmentType)?mailTimeFrom(next.arrivalDate,next.arrivalTime):next.mailTime;}if(normalize(row.mawb).startsWith('065-')){next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}if(saudiaDis){next.flightNo='';next.flightDate='';next.arrivalDate='';next.arrivalTime='';next.mailTime='';next.arrivalIsActual=false;next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';next.remarks=live.remarks||'Offloaded / not loaded to flight';}else if(normalize(row.mawb).startsWith('065-')&&!s.flightNo&&!s.arrivalDate&&!s.arrivalTime){next.flightNo='';next.flightDate='';next.arrivalDate='';next.arrivalTime='';next.mailTime='';next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}else if(s.arrivalIsActual===true){next.saudiaExpectedArrivalLocked=false;next.expectedDateOverrideSource='';}setRows(r=>r.map((x,i)=>i===index?next:x))}catch(e){const p=e.payload||{};const retained=decorateTiming(row,{status:row.status||'BOOKED',officialTracker:airlineForMawb(row.mawb)?.url||p.officialTracker||row.officialTracker,manualHint:p.manualHint||row.manualHint,trackingError:e.message,lastChecked:new Date().toISOString()});setRows(r=>r.map((x,i)=>i===index?retained:x));if(!silent)setNote(p.manualHint?`${row.mawb}: ${p.manualHint}`:'Auto refresh had an issue; last verified details and status were retained.');return}try{await persistRow(next);setShared(true);if(!silent)setNote(`${row.mawb} refreshed and shared.`)}catch(e){setShared(false);if(!silent)setNote(`${row.mawb} refreshed. Live details retained; shared save needs a valid login session.`)}}
   async function refreshAll(){setBusy(true);try{const masters=[...new Set(visibleRows.map(r=>normalize(r.mawb)).filter(Boolean))];for(const m of masters)await refreshByMawb(m)}finally{setBusy(false)}}
   // One-tap mobile refresh for existing Air India masters only. Mail/Customs
   // choices are kept by refreshByMawb; locked airline adapters are untouched.

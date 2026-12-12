@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { airlineForMawb } from '../lib/airlines.js';
-import { parseAtlasTracking, trackAtlasAir } from '../lib/atlasAir.js';
-import { activeAirlineCandidates } from '../lib/activeAirlineCron.js';
+import { parseAtlasFeed, parseAtlasTracking, trackAtlasAir } from '../lib/atlasAir.js';
+import { activeAirlineCandidates, safeAirlineMovementPatch } from '../lib/activeAirlineCron.js';
 
 const mawb = '369-00000000';
 const report = {
@@ -33,7 +33,7 @@ test('Atlas requires an exact returned AWB and withholds final arrival for trans
     ...report.events, ['DEL', '', 'RCF', '12/11/2026 8:00 PM', '', '10'],
   ] });
   assert.equal(arrived.status, 'ARRIVED');
-  assert.equal(arrived.arrivalTime, '20:00');
+  assert.equal(arrived.arrivalTime, undefined, 'RCF is not an aircraft landing');
 });
 
 test('official Atlas JSON supplies actual flight events and rejects an empty feed', async () => {
@@ -55,6 +55,65 @@ test('official Atlas JSON supplies actual flight events and rejects an empty fee
   assert.equal(result.shipment.status, 'ARRIVED');
   assert.equal(result.shipment.flightNo, '5Y123');
   assert.equal(result.shipment.departureIsActual, true);
-  assert.equal(result.shipment.arrivalTime, '20:00');
+  assert.equal(result.shipment.arrivalTime, undefined, 'RCF is not an aircraft landing');
   assert.equal((await trackAtlasAir(mawb, async () => Response.json({ AirwyBill: null }))).ok, false);
+});
+
+const master = { AirwyBill: mawb, Origin: 'HKG', Destination: 'DEL', Pieces: 8, Weight: 234 };
+const booking = { Origin: 'HKG', Destination: 'DEL', Status: 'BKD', Carrier: '5Y', FlightNo: '123',
+  ArrivalDate: '2025-12-12T00:00:00', ArrivalTime: '0215', Pieces: 8 };
+const read = (...rows) => parseAtlasFeed(mawb, { ...master, LstFrieghtDtlEnhanced: rows });
+
+test('unassigned booking, RCS and changing map dates never supply flight or arrival', () => {
+  for (const day of ['12','13']) {
+    const row = parseAtlasFeed(mawb, { ...master, FrieghtDisp: { AWBNo: mawb,
+      LstFrgtDispDtl: [{ LstFrgtDispTrack: [{ Destination: 'DEL',
+        FlightInfo: { FlightDate: '2025-12-' + day + 'T00:00:00Z' } }] }] },
+      LstFrieghtDtlEnhanced: [{ ...booking, FlightNo: '', ArrivalDate: null },
+        { Status: 'RCS', Origin: 'HKG', Destination: 'DEL', DtTime: '2025-12-12T08:57:00' }] });
+    assert.equal(row.status, 'ACCEPTED');
+    assert.equal(row.flightNo, '');
+    assert.equal(row.arrivalDate, undefined);
+    assert.equal(row.scheduledArrivalDate, undefined);
+  }
+});
+
+test('fixed schedule, actual ARR, later receipt and delivery have separate meanings', () => {
+  const plan = read(booking);
+  assert.equal(plan.flightNo, '5Y123');
+  assert.equal(plan.arrivalEstimate, true);
+  assert.equal(plan.arrivalTime, '02:15');
+  assert.equal(plan.arrivalDate, '2025-12-12');
+  assert.equal(plan.arrivalIsActual, false);
+  const landed = read(booking, { ...booking, Status: 'ARR', DtTime: '2025-12-11T21:05:00Z' },
+    { ...booking, Status: 'RCF', DtTime: '2025-12-12T03:30:00' },
+    { ...booking, Status: 'DLV', DtTime: '2025-12-12T05:10:00' });
+  assert.equal(landed.status, 'DELIVERED');
+  assert.equal(landed.arrivalIsActual, true);
+  assert.equal(landed.arrivalTimeZone, 'IST');
+  assert.equal(landed.actualArrivalDate, '2025-12-12');
+  assert.equal(landed.arrivalTime, '02:35');
+  assert.equal(landed.scheduledArrivalTime, '02:15');
+  const stored = { mawb, clientName: 'example', bags: 8, weight: 234, pieces: 8 };
+  const patch = safeAirlineMovementPatch(stored, { ...landed, weight: 444, bags: 4, clientName: 'wrong' });
+  for (const key of Object.keys(stored)) assert.ok(!(key in patch));
+  assert.equal(patch.actualArrivalTime, '02:35');
+  assert.deepEqual(safeAirlineMovementPatch({ ...stored, ...patch }, plan), {});
+});
+
+test('skip cancelled, ambiguous, incomplete, invalid and future evidence', () => {
+  for (const invalid of [{ IssueCode: 'CN' }, { ArrivalTime: '' }, { ArrivalTime: '25:00' },
+    { ArrivalDate: '2025-02-30' }, { Pieces: 3 }]) {
+    assert.equal(read({ ...booking, ...invalid }).arrivalDate, undefined);
+  }
+  assert.equal(read(booking, { ...booking, FlightNo: '999' }).arrivalTime, undefined);
+  assert.equal(read({ ...booking, Status: 'ARR', DtTime: '2099-01-01T12:00:00' }).arrivalDate, undefined);
+});
+
+test('local airport schedule converts to IST once, including the date boundary', () => {
+  const row = parseAtlasFeed(mawb, { ...master, Destination: 'JFK', LstFrieghtDtlEnhanced: [
+    { ...booking, Destination: 'JFK', ArrivalTime: '22:15' }] });
+  assert.equal(row.arrivalDate, '2025-12-13');
+  assert.equal(row.scheduledArrivalTime, '08:45');
+  assert.equal(row.arrivalTime, '08:45');
 });
