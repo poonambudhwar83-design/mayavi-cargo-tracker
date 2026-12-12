@@ -117,3 +117,14 @@ test('local airport schedule converts to IST once, including the date boundary',
   assert.equal(row.scheduledArrivalTime, '08:45');
   assert.equal(row.arrivalTime, '08:45');
 });
+
+test('flight date comes from the numbered booking only, independently of ETA and RCS', () => {
+  const dated = { ...booking, FlightDate: '2025-12-11T00:00:00', ArrivalDate: null, ArrivalTime: '' };
+  const row = read(dated);
+  assert.equal(row.flightDate, '2025-12-11');
+  assert.equal(row.arrivalDate, undefined);
+  assert.equal(safeAirlineMovementPatch({ mawb }, row).flightDate, row.flightDate);
+  assert.equal(read({ ...dated, FlightNo: '' }).flightDate, undefined);
+  assert.equal(read({ ...dated, Status: 'RCS' }).flightDate, undefined);
+  assert.equal(read(dated, { ...dated, FlightDate: '2025-12-12' }).flightDate, undefined);
+});
