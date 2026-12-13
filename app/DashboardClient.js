@@ -1106,12 +1106,12 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
   const visibleRows=useMemo(()=>{const filtered=dashboardRows.filter(r=>(!prefixFilter||digits(r.mawb).startsWith(prefixFilter))&&(!clientFilter||r.clientName===clientFilter)&&(!goodsFilter||r.goodsDescription===goodsFilter)&&(!companyFilter||companyFilterLabel(r)===companyFilter)&&(!enteredByFilter||r.enteredBy===enteredByFilter)&&(!originFilter||r.origin===originFilter)&&(!destinationFilter||r.destination===destinationFilter));const activeInput=harmonizeSaudiaFlightEtas(filtered,dashboardRows).map(row=>{
     if(clearedFilterMode||activeTab!=='IMPORT'||!digits(row.mawb).startsWith('176')||row.customsCleared===true)return row;
     const parts=Array.isArray(row.partShipments)?row.partShipments.filter(Boolean):[];
-    if(parts.length<2||parts.some(p=>p.customsCleared===true||p.mailSent===true)||row.mailSent===true)return row;
+    if(parts.length<2||parts.some(p=>p.customsCleared===true)||parts.some(p=>Boolean(p.mailSent)!==Boolean(parts[0].mailSent)))return row;
     const flight=v=>String(v||'').trim().toUpperCase().replace(/^EK0+/,'EK');
     const masterFlight=flight(row.flightNo);
     const keys=parts.map(p=>{
       const f=flight(p.flightNo);
-      if(!f||f!==masterFlight)return '';
+      if(!f)return '';
       const actual=p.arrivalIsActual===true;
       const date=p.arrivalDate||(!actual?row.arrivalDate:'');
       const time=p.arrivalTime||(!actual?row.arrivalTime:'');
@@ -1124,7 +1124,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
     const weight=parts.reduce((n,p)=>n+Number(p.weight||0),0);
     if(!total||!kg||sum!==total||Math.abs(weight-kg)>.01)return row;
     const [,date,time,actual]=JSON.parse(keys[0]);
-    return {...row,partLoad:false,isPartLoad:false,partShipments:[],pieces:String(total),bags:String(total),weight:String(kg),arrivalDate:date,arrivalTime:time,arrivalIsActual:actual,arrivalEstimate:!actual,status:actual?'ARRIVED':'PLANNED',remarks:actual?'Complete load arrived':'Complete load planned — subject to live refresh'};
+    return {...row,flightNo:parts[0].flightNo,mailSent:parts[0].mailSent===true,partLoad:false,isPartLoad:false,partShipments:[],pieces:String(total),bags:String(total),weight:String(kg),arrivalDate:date,arrivalTime:time,arrivalIsActual:actual,arrivalEstimate:!actual,status:actual?'ARRIVED':'PLANNED',remarks:actual?'Complete load arrived':'Complete load planned — subject to live refresh'};
   });const expanded=expandPartRows(activeInput).map(r=>
     saudiaFowNeedsOffloadCheck(r,dashboardRows,mailClock)?{...r,
       status:'OFFLOADED (UNCONFIRMED)',remarks:String(r.sourceStatus||'').toUpperCase()==='RCS'?'SAL still shows RCS after the same flight departed with other cargo; not loaded / possible offload, awaiting SAL confirmation':'SAL still shows FOW after the same flight departed with other cargo; possible offload, awaiting SAL confirmation'}:r
