@@ -1103,7 +1103,29 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
   const clearedFilterMode=isAdmin&&adminView==='CLEARED';
   const customsFilterMode=clearedFilterMode&&importLikeTab;
   const filterOptions=useMemo(()=>({clients:uniq(dashboardRows,'clientName'),goods:uniq(dashboardRows,'goodsDescription'),companies:[...new Set(dashboardRows.map(companyFilterLabel).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),enteredBy:uniq(dashboardRows,'enteredBy'),origins:uniq(dashboardRows,'origin'),destinations:uniq(dashboardRows,'destination'),prefixes:[...new Set(dashboardRows.map(r=>digits(r.mawb).slice(0,3)).filter(Boolean))].sort()}),[dashboardRows]);
-  const visibleRows=useMemo(()=>{const filtered=dashboardRows.filter(r=>(!prefixFilter||digits(r.mawb).startsWith(prefixFilter))&&(!clientFilter||r.clientName===clientFilter)&&(!goodsFilter||r.goodsDescription===goodsFilter)&&(!companyFilter||companyFilterLabel(r)===companyFilter)&&(!enteredByFilter||r.enteredBy===enteredByFilter)&&(!originFilter||r.origin===originFilter)&&(!destinationFilter||r.destination===destinationFilter));const expanded=expandPartRows(harmonizeSaudiaFlightEtas(filtered,dashboardRows)).map(r=>
+  const visibleRows=useMemo(()=>{const filtered=dashboardRows.filter(r=>(!prefixFilter||digits(r.mawb).startsWith(prefixFilter))&&(!clientFilter||r.clientName===clientFilter)&&(!goodsFilter||r.goodsDescription===goodsFilter)&&(!companyFilter||companyFilterLabel(r)===companyFilter)&&(!enteredByFilter||r.enteredBy===enteredByFilter)&&(!originFilter||r.origin===originFilter)&&(!destinationFilter||r.destination===destinationFilter));const activeInput=harmonizeSaudiaFlightEtas(filtered,dashboardRows).map(row=>{
+    if(clearedFilterMode||activeTab!=='IMPORT'||!digits(row.mawb).startsWith('176')||row.customsCleared===true)return row;
+    const parts=Array.isArray(row.partShipments)?row.partShipments.filter(Boolean):[];
+    if(parts.length<2||parts.some(p=>p.customsCleared===true||p.mailSent===true)||row.mailSent===true)return row;
+    const flight=v=>String(v||'').trim().toUpperCase().replace(/^EK0+/,'EK');
+    const masterFlight=flight(row.flightNo);
+    const keys=parts.map(p=>{
+      const f=flight(p.flightNo);
+      if(!f||f!==masterFlight)return '';
+      const actual=p.arrivalIsActual===true;
+      const date=p.arrivalDate||(!actual?row.arrivalDate:'');
+      const time=p.arrivalTime||(!actual?row.arrivalTime:'');
+      return date&&time?JSON.stringify([f,date,time,actual]):'';
+    });
+    if(!keys[0]||keys.some(k=>k!==keys[0]))return row;
+    const total=Number(row.totalPieces||parts[0].totalPieces||0);
+    const kg=Number(row.totalWeight||parts[0].totalWeight||0);
+    const sum=parts.reduce((n,p)=>n+Number(p.pieces||0),0);
+    const weight=parts.reduce((n,p)=>n+Number(p.weight||0),0);
+    if(!total||!kg||sum!==total||Math.abs(weight-kg)>.01)return row;
+    const [,date,time,actual]=JSON.parse(keys[0]);
+    return {...row,partLoad:false,isPartLoad:false,partShipments:[],pieces:String(total),bags:String(total),weight:String(kg),arrivalDate:date,arrivalTime:time,arrivalIsActual:actual,arrivalEstimate:!actual,status:actual?'ARRIVED':'PLANNED',remarks:actual?'Complete load arrived':'Complete load planned — subject to live refresh'};
+  });const expanded=expandPartRows(activeInput).map(r=>
     saudiaFowNeedsOffloadCheck(r,dashboardRows,mailClock)?{...r,
       status:'OFFLOADED (UNCONFIRMED)',remarks:String(r.sourceStatus||'').toUpperCase()==='RCS'?'SAL still shows RCS after the same flight departed with other cargo; not loaded / possible offload, awaiting SAL confirmation':'SAL still shows FOW after the same flight departed with other cargo; possible offload, awaiting SAL confirmation'}:r
   ).filter(r=>{
