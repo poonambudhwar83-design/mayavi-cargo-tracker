@@ -1,3 +1,4 @@
+import { managedCarrier, retryDue, movementPatch } from '../../../../lib/carrierRefresh.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { exportAutoTrackingAllowed, isActiveMaster } from '../../../../lib/autoRefreshScope.js';
@@ -54,11 +55,12 @@ async function refreshOne(sql,row,origin,internalKey){
     backendCronSucceeded:verified,
     backendCronError:verified?'':(reason||'Airline returned no verified movement')
   };
+  if(managedCarrier(awb))patch.carrierFailures=verified?0:Math.min(3,(Number(row.data?.carrierFailures)||0)+1);
   if(verified){
     // Dedicated airline adapters normally save their own verified movement.
     // The fallback covers adapters which return a valid result but do not save.
     if(result.serverSaved!==true){
-      Object.assign(patch,movement);
+      Object.assign(patch,managedCarrier(awb)?movementPatch(movement,row.data):movement);
       if(Array.isArray(movement.partShipments)){
         const original=row.data?.partShipments||[];
         patch.partShipments=mergePartMail(movement.partShipments,original);
@@ -110,9 +112,10 @@ export async function GET(request){
     const sql=neon(database);
     // DB query replaces a browser/session-dependent /api/shipments request.
     // Filtering includes all dates of uncleared masters, not just this month.
-    const all=await sql`SELECT awb,data,version,tracking_checked_at,updated_at
+    const candidates=await sql`SELECT awb,data,version,tracking_checked_at,updated_at
       FROM mayavi_shipments ORDER BY updated_at DESC`;
     const now=new Date();
+    const all=candidates.filter(r=>!managedCarrier(r.awb)||retryDue(r.data,now.getTime()));
     // Reserve two places for overdue EK checks without expanding concurrency.
     const ekDue=activeAirlineCandidates(
       all.filter(row=>digits(row.awb).startsWith('176')),now,2);

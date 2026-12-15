@@ -1,3 +1,4 @@
+import { managedCarrier } from '../../../../lib/carrierRefresh.js';
 import { atlasMovement } from '../../../../lib/atlasMovement.js';
 import { createHash } from 'node:crypto';
 import { refreshScope } from '../../../../lib/autoRefreshScope.js';
@@ -181,6 +182,9 @@ export async function GET(request){
   // Dedicated CX cron owns Cathay: do not launch duplicate full browser probes
   // from this shared two-hour catch-up job while CX is unavailable.
   const rows=selected.filter(item=>(item.scope==='ACTIVE'||(item.scope==='CLEARED_RECENT'&&shipmentTypeOf(item.row.shipmentType)==='EXPORT'))&&
+    // The bounded active-airlines job owns these retries. Avoid a second
+    // unbounded Promise.all of browser launches on the catch-up schedule.
+    !managedCarrier(normalize(item.row.mawb||item.row.awb))&&
     !normalize(item.row.mawb||item.row.awb).startsWith('160-')&&
     !normalize(item.row.mawb||item.row.awb).startsWith('072-')&&
     (!saudiaRapid||normalize(item.row.mawb||item.row.awb).startsWith('065-'))).map(item=>item.row);

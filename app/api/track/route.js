@@ -1,3 +1,4 @@
+import { managedCarrier, movementPatch } from '../../../lib/carrierRefresh.js';
 import { trackAtlasAir } from '../../../lib/atlasAir.js';
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
@@ -275,6 +276,16 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
       patch.offloadedWeightUnknown=false;patch.departureReportedPieces='';
       patch.offloadEvidence='';patch.offloadStation='';
     }
+  }
+  if(managedCarrier(mawb)){
+    const current=await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb}`;
+    if(!current.length)return {saved:false,reason:'MISSING_MASTER'};
+    const safe=movementPatch({...patch,trackingError:'',manualHint:''},current[0].data);
+    const saved=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(safe)}::jsonb,
+      version=version+1,updated_at=now(),tracking_checked_at=now()
+      WHERE awb=${awb} AND version=${current[0].version} RETURNING awb`;
+    if(!saved.length)throw Error('Shipment changed while saving tracking');
+    return {saved:true};
   }
   const rows=await sql`
     UPDATE mayavi_shipments
@@ -564,7 +575,17 @@ async function retryCarrierBrowser(track,unreadyForm=null){
   await new Promise(resolve=>setTimeout(resolve,1000));
   return track();
 }
+let carrierBusy=false;
 async function dedicatedOfficial(mawb,options={}){
+  if(!managedCarrier(mawb))return runOfficial(mawb,options);
+  // No overlapping Chromium extraction or launches on the same warm worker.
+  if(carrierBusy)return {ok:false,reason:'Carrier browser busy, retry later'};
+  carrierBusy=true;
+  try{
+    return await retryCarrierBrowser(()=>runOfficial(mawb,options),/frame was detached|shipmentValue|Target closed/i);
+  }finally{carrierBusy=false}
+}
+async function runOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
   if(mawb.startsWith('072-')){
     const history=await trackGulfAirChampHistory(mawb);
@@ -595,7 +616,7 @@ async function dedicatedOfficial(mawb,options={}){
   if(mawb.startsWith('020-')) return trackLufthansa(mawb);
   if(mawb.startsWith('065-')) return {ok:false,skipped:true,reason:'SAUDIA USES DEEP DIRECT TRACK-SHIPMENT READER'};
   if(mawb.startsWith('098-')) return trackAirIndia(mawb);
-  if(mawb.startsWith('125-')) return retryCarrierBrowser(()=>trackBritishEntry(mawb));
+  if(mawb.startsWith('125-')) return trackBritishEntry(mawb);
   if(mawb.startsWith('157-')) return retryCarrierBrowser(()=>trackQatar(mawb));
   if(mawb.startsWith('160-')) return trackCathay(mawb,{fastTerminal:options?.fastTerminal===true});
   if(mawb.startsWith('176-')) return trackEmirates(mawb);
@@ -611,7 +632,7 @@ async function dedicatedOfficial(mawb,options={}){
     return {...official,debug:{...(official?.debug||{}),trackingOneFallback:guest?.debug||null,trackingOneError:guest?.reason||''}};
   }
   if(mawb.startsWith('235-')) {
-    const official=await retryCarrierBrowser(()=>trackTurkish(mawb));
+    const official=await trackTurkish(mawb);
     if(official?.ok)return official;
 
     // Turkish Cargo can present a Press & Hold human-verification screen after
@@ -985,7 +1006,7 @@ async function handle(mawb,fallback={}){
   const skipGenericApi=ethiopianFastPath||klmFastPath||flydubaiFastPath||airArabiaOfficialOnly||airIndiaFastPath||britishFastPath||qatarFastPath||cathayFastPath||saudiaFastPath||thaiFastPath||kuwaitFastPath||malaysiaFastPath||turkishFastPath||indigoFastPath||omanFastPath||vietnamFastPath||virginFastPath||etihadFastPath||gulfAirFastPath;
   // KLM is live-only: neither a saved shipment nor caller fallback can be
   // used as the tracking answer. Preserve saved records in DB on API failure.
-  const needsStoredFallback=vietnamFastPath||turkishFastPath||qatarFastPath||malaysiaFastPath;
+  const needsStoredFallback=managedCarrier(mawb)||vietnamFastPath||turkishFastPath||qatarFastPath||malaysiaFastPath;
   const storedFallback=needsStoredFallback?await loadStoredTrackingFallback(mawb):{};
   const effectiveFallback=needsStoredFallback?{...storedFallback,...fallback}:fallback;
   // The operator-confirmed final endpoint survives when SmartKargo initially
@@ -1096,6 +1117,9 @@ async function handle(mawb,fallback={}){
 
   const api=apiResult?.ok?apiResult.shipment:null;
   const direct=directResult?.ok?directResult.shipment:null;
+  if(managedCarrier(mawb)&&(!direct||direct.mawb!==mawb||!concrete(movementPatch(direct)))){
+    return Response.json({ok:false,mawb,trackingError:directResult?.reason||'No AWB-matched live fields'},{status:503});
+  }
   if(kuwaitFastPath&&direct){
     // Works for ALL Kuwait Airways 229 MAWBs, even when the cargo is booked
     // as a single complete load rather than a 55/32 split. The original
@@ -1129,7 +1153,7 @@ async function handle(mawb,fallback={}){
   const ocr=ocrResult?.ok?ocrResult.shipment:null;
   const cathay=null;
 
-  const savedFallback=(turkishFastPath||vietnamFastPath||qatarFastPath||malaysiaFastPath)?{
+  const savedFallback=(qatarFastPath||malaysiaFastPath)?{
     flightNo:effectiveFallback.flightNo||'',flightDate:effectiveFallback.flightDate||'',bookingDate:effectiveFallback.bookingDate||'',bookingTime:effectiveFallback.bookingTime||'',bags:effectiveFallback.bags||'',pieces:effectiveFallback.pieces||effectiveFallback.bags||'',weight:effectiveFallback.weight||'',departureDate:effectiveFallback.departureDate||'',departureTime:effectiveFallback.departureTime||'',origin:effectiveFallback.origin||'',destination:effectiveFallback.destination||'',via:effectiveFallback.via||'',departureFlightNo:effectiveFallback.departureFlightNo||'',departureOrigin:effectiveFallback.departureOrigin||'',departureDestination:effectiveFallback.departureDestination||'',finalFlightNo:effectiveFallback.finalFlightNo||'',finalFlightDate:effectiveFallback.finalFlightDate||'',finalFlightOrigin:effectiveFallback.finalFlightOrigin||'',finalFlightDestination:effectiveFallback.finalFlightDestination||'',finalFlightDeparted:effectiveFallback.finalFlightDeparted===true,scheduledDeparture:effectiveFallback.scheduledDeparture||'',scheduledArrivalDate:effectiveFallback.scheduledArrivalDate||'',scheduledArrivalTime:effectiveFallback.scheduledArrivalTime||'',arrivalDate:effectiveFallback.arrivalDate||'',arrivalTime:effectiveFallback.arrivalTime||'',arrivalIsActual:effectiveFallback.arrivalIsActual===true,status:effectiveFallback.status||'',source:effectiveFallback.source||''
   }:{};
   let shipment={...savedFallback,mawb,carrierCode:airline.iata||'',airlineName:airline.name||'',officialTracker:airline.url||''};
@@ -2270,6 +2294,7 @@ async function handle(mawb,fallback={}){
     }
   }
 
+  if(managedCarrier(mawb))shipment=movementPatch(shipment,storedFallback);
   const verifiedStatus=shipment.status&&shipment.status!=='TRACKING';
   const directScreenshot=Boolean(directResult?.screenshotCaptured);
   const directOcr=Boolean(directResult?.screenshotOcrUsed);
@@ -2302,7 +2327,7 @@ async function handle(mawb,fallback={}){
       try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
       catch(e){console.warn('saudia_verified_split_db_save_failed',mawb,e?.message||String(e));}
     }else if(britishFastPath&&direct?.mawb===mawb&&
-      ((direct.origin&&direct.destination)||direct.flightNo||direct.departureDate||direct.arrivalDate)){
+      concrete(direct)){
       try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
       catch(e){console.warn('ba_movement_save_failed',mawb,String(e?.message||e));}
     }else if((saudiaFastPath&&String(shipment.source||'').includes('SAL complete shipment chronology'))||airIndiaFastPath||qatarFastPath||cathayFastPath||malaysiaFastPath||turkishFastPath||indigoFastPath||klmFastPath||ethiopianFastPath||virginFastPath||vietnamFastPath||kuwaitFastPath||mawb.startsWith('607-')||gulfAirFastPath||flydubaiFastPath||mawb.startsWith('910-')){
@@ -2310,6 +2335,8 @@ async function handle(mawb,fallback={}){
       catch(e){console.log('mobile_tracking_save_error',mawb,e?.message||String(e));}
     }
     console.log('mawb_tracking_result',mawb,'OK','SCREENSHOT_VERIFIED',shipment.status,'shot',screenshotCaptured,'ocr',screenshotOcrUsed,'bookingDate',shipment.bookingDate||'','arrival',shipment.arrivalDate||'',shipment.arrivalTime||'','parts',Array.isArray(shipment.partShipments)?shipment.partShipments.length:0,'serverSaved',serverSaved);
+    if(managedCarrier(mawb)&&storedFallback.mawb&&!serverSaved)
+      return Response.json({ok:false,mawb,trackingError:'Tracking read succeeded but database save failed'},{status:503});
     const provider=mawb.startsWith('072-')?(shipment.source||'Gulf Air AWB tracking'):mawb.startsWith('141-')?'flydubai Cargo official Accelya Tracking Details':mawb.startsWith('071-')?'Ethiopian Cargo official Track Your Shipment':mawb.startsWith('057-')?'Air France Cargo AFKLM official Track & Trace':mawb.startsWith('074-')?'KLM Cargo AFKLM official Track & Trace':mawb.startsWith('065-')?'Saudia Cargo deep direct track-shipment':mawb.startsWith('098-')?'Air India Cargo Portal':mawb.startsWith('125-')?'British Airways / IAG Cargo official Track & Trace':mawb.startsWith('157-')?'Qatar Cargo dedicated official browser':mawb.startsWith('160-')?'Cathay Cargo Terminal official tracking':mawb.startsWith('176-')?'Emirates eSkyCargo live page':mawb.startsWith('217-')?'THAI Cargo CHORUS public tracking':mawb.startsWith('229-')?'Kuwait Airways Cargo official tracking':mawb.startsWith('232-')?'Malaysia Airlines MASkargo official tracking':mawb.startsWith('235-')?'Turkish Cargo official tracking':mawb.startsWith('312-')?'IndiGo CarGo SmartKargo official form':mawb.startsWith('514-')?'Air Arabia Cargo details-screen screenshot':mawb.startsWith('910-')?'Oman Air Cargo dedicated official tracker':mawb.startsWith('738-')?'Vietnam Airlines CHAMP Track & Trace':mawb.startsWith('932-')?'Virgin Atlantic Cargo Track Cargo':etihadFastPath?'Etihad Cargo official shipment history':'Official page + screenshot verified';
     return Response.json({ok:true,version:VERSION,provider,shipment,serverSaved,screenshotCaptured,screenshotVerified,screenshotOcrUsed,verification:{officialPage:browserResult?.officialTracker||direct?.officialTracker||airline.url||'',browserStage:browserResult?.debug?.stage||directResult?.debug?.stage||'',browserClicked:browserResult?.debug?.attempts?.[0]?.clicked||browserResult?.debug?.setup?.mode||browserResult?.debug?.clicked||directResult?.debug?.nextClicked||'',ocrStatusEvidence:ocr?.statusEvidence||'',ocrSnippet:ocr?.screenshotSnippet||'',bookingDateSource:shipment.bookingDateSource||'',emiratesShipmentId:mawb.startsWith('176-')?(directResult?.debug?.shipmentId||''):'',cathayFlightScreenshot:false,airArabiaNextClicked:mawb.startsWith('514-')?(directResult?.debug?.nextClicked||''):''},debug:{api:apiResult?.debug||null,direct:directResult?.debug||null,browser:browserResult?.debug||null,ocr:ocrResult?.debug||null}});
   }
