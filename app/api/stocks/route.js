@@ -9,7 +9,7 @@ import {initZero as initBooksZero,expireZero as expireBooksZero,activeZero as ac
 import { createHash } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { readSession } from '../../../lib/mayaviAuth.js';
-import {initPaper,expirePaper,openPaper,observePaper,registerPaper,paperReport} from '../../../lib/stocksPaperPerformance.js';
+import {lotSize,initPaper,expirePaper,openPaper,observePaper,registerPaper,paperReport} from '../../../lib/stocksPaperPerformance.js';
 import {scanSunil,scanMorningPriceAction,strikeUniverse,compareStrikeSpeed,selectSunilSetup,SUNIL_RULES} from '../../../lib/sunilPaperStrategy.mjs';
 import {initSunilPaper,expireSunil,activeSunil,registerSunil,observeSunil,sunilReport} from '../../../lib/sunilPaperLedger.mjs';
 import {stallExit} from '../../../lib/sunilPaperStrategy.mjs';
@@ -771,10 +771,19 @@ const earlyWatch=earlySetup.side&&atm[earlySetup.side.toLowerCase()]?.key
  ? {...earlySetup,strike:atm.strike}
  : null;
 const atmQuote={strike:atm.strike,ce:atm.ce,pe:atm.pe};
+// Enrich only the display snapshot, after all paper-trade decisions.
+if(!regularCron&&!cron&&inHours&&candleFresh&&indexAligned&&['NIFTY','BANKNIFTY','SENSEX'].includes(symbol)){
+ await Promise.all(['ce','pe'].map(async side=>{
+   const option=atm[side];
+   if(!option?.key)return;
+   const size=await lotSize(symbol,expiry,option.key,side.toUpperCase(),atm.strike).catch(()=>null);
+   atmQuote[side]={...option,lotSize:size};
+ }));
+}
 const scoreCandleClosedAt=last?new Date(Date.parse(last[0])+300000).toISOString():null;
 const outlook=marketOutlook({rows:closed,sessionRows:todayClosed,previousClose,openingHigh,openingLow,live:inHours&&candleFresh,aligned:indexAligned,sessionDate:today});
 const expectedWatch=expectedOptionWatch({symbol,expiry,today,chain,atm,openingSpot:sunilOpening?.[1],historical:!inHours||!candleFresh});
-if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
+if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{atr,rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
 return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
 }catch(e){return json({ok:false,error:/^Market provider/.test(e?.message||'')?e.message:'Market data or authentication temporarily unavailable.'},503);}
 }
