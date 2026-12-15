@@ -1,3 +1,4 @@
+import { carrierBrowserQueue } from '../../../lib/carrierBrowserQueue.js';
 import { managedCarrier, movementPatch } from '../../../lib/carrierRefresh.js';
 import { trackAtlasAir } from '../../../lib/atlasAir.js';
 import { neon } from '@neondatabase/serverless';
@@ -280,7 +281,15 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
   if(managedCarrier(mawb)){
     const current=await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb}`;
     if(!current.length)return {saved:false,reason:'MISSING_MASTER'};
-    const safe=movementPatch({...patch,trackingError:'',manualHint:''},current[0].data);
+    const safe=movementPatch({...patch,carrierFailures:0,trackingError:'',manualHint:''},current[0].data);
+    // Merge operator choices against the exact snapshot used by the version guard.
+    const prior=current[0].data;
+    if(safe.partShipments){
+      const parts=prior.partShipments||[];
+      safe.partShipments=mergePartCustoms(mergePartMail(safe.partShipments,parts),parts);
+    }
+    for(const key of ['customsCleared','customsClearedAt','customsClearedBy','mailSent','remarks'])
+      delete safe[key];
     const saved=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(safe)}::jsonb,
       version=version+1,updated_at=now(),tracking_checked_at=now()
       WHERE awb=${awb} AND version=${current[0].version} RETURNING awb`;
@@ -575,15 +584,11 @@ async function retryCarrierBrowser(track,unreadyForm=null){
   await new Promise(resolve=>setTimeout(resolve,1000));
   return track();
 }
-let carrierBusy=false;
+const queuedCarrier=carrierBrowserQueue();
 async function dedicatedOfficial(mawb,options={}){
   if(!managedCarrier(mawb))return runOfficial(mawb,options);
-  // No overlapping Chromium extraction or launches on the same warm worker.
-  if(carrierBusy)return {ok:false,reason:'Carrier browser busy, retry later'};
-  carrierBusy=true;
-  try{
-    return await retryCarrierBrowser(()=>runOfficial(mawb,options),/frame was detached|shipmentValue|Target closed/i);
-  }finally{carrierBusy=false}
+  return queuedCarrier(mawb,()=>retryCarrierBrowser(()=>runOfficial(mawb,options),
+    /frame was detached|shipmentValue|Target closed/i));
 }
 async function runOfficial(mawb,options={}){
   if(mawb.startsWith('071-')) return trackEthiopian(mawb);
@@ -679,7 +684,7 @@ async function runOfficial(mawb,options={}){
             merged.flightDate=cs.finalFlightDate||merged.flightDate||'';
           }
           // Do not let an intermediate HAN receipt become final ARRIVED.
-          if(String(merged.destination||'').toUpperCase()!=='HAN'&&merged.finalFlightNo&&merged.arrivalIsActual!==true){
+          if(fs.transitArrivalStation&&fs.transitArrivalStation!==merged.destination&&merged.finalFlightNo&&merged.arrivalIsActual!==true){
             merged.status='IN TRANSIT';
           }
           return {...freight,shipment:merged,screenshotBase64:champ.screenshotBase64||null,screenshotCaptured:champ.screenshotCaptured===true,screenshotVerified:champ.screenshotVerified===true,debug:{...(freight.debug||{}),champRoute:champ.debug||null}};
@@ -687,7 +692,9 @@ async function runOfficial(mawb,options={}){
       }
       return freight;
     }
-    return trackVietnam(mawb);
+    const champ=await trackVietnam(mawb);
+    if(!champ.ok)console.warn('vietnam_provider_failure',mawb,champ.reason,freight?.reason);
+    return champ;
   }
   if(mawb.startsWith('607-')) return trackEtihad(mawb);
   if(mawb.startsWith('910-')) return trackOman(mawb,{finalDestination:options?.omanFinalDestination||''});
@@ -1006,7 +1013,7 @@ async function handle(mawb,fallback={}){
   const skipGenericApi=ethiopianFastPath||klmFastPath||flydubaiFastPath||airArabiaOfficialOnly||airIndiaFastPath||britishFastPath||qatarFastPath||cathayFastPath||saudiaFastPath||thaiFastPath||kuwaitFastPath||malaysiaFastPath||turkishFastPath||indigoFastPath||omanFastPath||vietnamFastPath||virginFastPath||etihadFastPath||gulfAirFastPath;
   // KLM is live-only: neither a saved shipment nor caller fallback can be
   // used as the tracking answer. Preserve saved records in DB on API failure.
-  const needsStoredFallback=managedCarrier(mawb)||vietnamFastPath||turkishFastPath||qatarFastPath||malaysiaFastPath;
+  const needsStoredFallback=managedCarrier(mawb)||qatarFastPath||malaysiaFastPath;
   const storedFallback=needsStoredFallback?await loadStoredTrackingFallback(mawb):{};
   const effectiveFallback=needsStoredFallback?{...storedFallback,...fallback}:fallback;
   // The operator-confirmed final endpoint survives when SmartKargo initially
@@ -1350,131 +1357,17 @@ async function handle(mawb,fallback={}){
     }
   }
 
-  // VN origin departure: fast HTTP schedule/history path only.
-  if(vietnamFastPath&&!shipment.departureTime&&shipment.origin){
-    const originCode=String(shipment.origin||'').toUpperCase();
-    const viaCode=String(shipment.via||shipment.departureDestination||'').toUpperCase();
-    const candidateFlights=[...new Set([
-      ...(originCode==='VTE'&&viaCode==='HAN'?['VN920']:[]),
-      shipment.departureFlightNo,shipment.originFlightNo,shipment.flightNo,
-      ...(Array.isArray(shipment.flightLegs)?shipment.flightLegs.map(l=>l?.flightNo):[])
-    ].map(x=>String(x||'').toUpperCase()).filter(Boolean))];
-    const anchor=shipment.transitArrivalDate||shipment.originFlightDate||shipment.departureDate||shipment.bookingDate||effectiveFallback.bookingDate||shipment.flightDate||'';
-    const dm=String(anchor).match(/^(20\d{2})-(\d{2})-(\d{2})$/);
-    if(dm){
-      const base=new Date(Date.UTC(Number(dm[1]),Number(dm[2])-1,Number(dm[3])));
-      const dates=[];
-      for(const offset of [0,-1,1,-2,2]){
-        const d=new Date(base.getTime()+offset*86400000);
-        dates.push(d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'));
-      }
-      outer:
-      for(const vnOriginFlight of candidateFlights){
-        for(const candidate of dates){
-          const dep=await trackFlightScheduleFast({flightNo:vnOriginFlight,date:candidate,destination:viaCode}).catch(()=>null);
-          const depOrigin=String(dep?.departureOrigin||'').toUpperCase();
-          const depDestination=String(dep?.departureDestination||'').toUpperCase();
-          if(dep?.ok&&dep.departureTime&&(!depOrigin||depOrigin===originCode)&&(!depDestination||depDestination===viaCode)){
-            shipment.departureDate=dep.departureDate||candidate;
-            shipment.departureTime=dep.departureTime;
-            shipment.departureIsActual=dep.departureIsActual===true;
-            shipment.departureOrigin=depOrigin||originCode;
-            shipment.departureDestination=depDestination||viaCode;
-            shipment.departureFlightNo=vnOriginFlight;
-            shipment.originFlightNo=vnOriginFlight;
-            shipment.departureTimeSource=dep.source||'VN fast origin-leg schedule';
-            break outer;
-          }
-        }
-      }
-    }
-  }
-  // Vietnam multi-leg export:
-  // departure comes from the shipment origin leg, while arrival comes from the
-  // final leg whose destination matches the MAWB's final destination (e.g. LHR).
-  if(vietnamFastPath&&shipment.arrivalIsActual!==true){
-    if(!shipment.finalFlightNo&&Array.isArray(shipment.flightLegs)&&shipment.destination){
-      const viaCode=String(shipment.via||'').toUpperCase();
-      const candidates=shipment.flightLegs
-        .filter(l=>l?.flightNo&&String(l?.origin||'').toUpperCase()===viaCode&&(l?.manifested===true||l?.departed===true))
-        .sort((a,b)=>String(a?.date||'').localeCompare(String(b?.date||'')));
-      for(const leg of candidates){
-        const probeDate=leg.date||leg.departureDate||shipment.flightDate||shipment.bookingDate||'';
-        if(!probeDate)continue;
-        const etaProbe=await trackFlightArrivalEstimate({
-          flightNo:leg.flightNo,
-          date:probeDate,
-          destination:shipment.destination
-        }).catch(()=>null);
-        if(etaProbe?.ok&&etaProbe.arrivalTime){
-          shipment.finalFlightNo=leg.flightNo;
-          shipment.finalFlightDate=probeDate;
-          shipment.finalFlightOrigin=viaCode||leg.origin||'';
-          shipment.finalFlightDestination=shipment.destination;
-          break;
-        }
-      }
-    }
-    const finalFlightNo=shipment.finalFlightNo||'';
-    let finalFlightDate=shipment.finalFlightDate||shipment.flightDate||'';
-    const finalDestination=String(shipment.finalFlightDestination||shipment.destination||'').toUpperCase();
-    const viaCode=String(shipment.via||shipment.finalFlightOrigin||'').toUpperCase();
-    const transitDate=shipment.transitArrivalDate||'';
-    const transitTime=shipment.transitArrivalTime||'';
-
-    // A final-flight booking/event dated before the cargo reached the via hub
-    // cannot be the carried leg. Search the next verified schedule occurrence.
-    if(finalFlightNo&&finalDestination&&transitDate){
-      const transitStamp=Date.parse(`${transitDate}T${transitTime||'00:00'}:00Z`);
-      const recordedStamp=finalFlightDate?Date.parse(`${finalFlightDate}T00:00:00Z`):0;
-      if(!finalFlightDate||(!Number.isNaN(transitStamp)&&recordedStamp<transitStamp)){
-        const base=new Date(`${transitDate}T00:00:00Z`);
-        for(let add=0;add<=7;add++){
-          const d=new Date(base.getTime()+add*86400000);
-          const candidate=`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
-          const probe=await trackFlightScheduleFast({flightNo:finalFlightNo,date:candidate,destination:finalDestination}).catch(()=>null);
-          if(probe?.ok&&probe.departureTime&&(!probe.departureOrigin||String(probe.departureOrigin).toUpperCase()===viaCode)&&(!probe.departureDestination||String(probe.departureDestination).toUpperCase()===finalDestination)){
-            // If cargo reached the via hub later on the same calendar day,
-            // this flight had already left and cannot carry the shipment.
-            if(candidate===transitDate&&transitTime&&String(probe.departureTime).padStart(5,'0')<=String(transitTime).padStart(5,'0'))continue;
-            finalFlightDate=candidate;
-            shipment.finalFlightDate=candidate;
-            shipment.finalFlightOrigin=probe.departureOrigin||viaCode;
-            shipment.finalFlightDestination=probe.departureDestination||finalDestination;
-            shipment.finalFlightScheduledDepartureTime=probe.departureTime;
-            break;
-          }
-        }
-      }
-    }
-
-    if(finalFlightNo&&finalFlightDate&&finalDestination){
-      const fastEta=await trackFlightScheduleFast({flightNo:finalFlightNo,date:finalFlightDate,destination:finalDestination}).catch(()=>null);
-      const eta=(fastEta?.scheduledArrivalTime||fastEta?.arrivalTime)
-        ? {...fastEta,arrivalDate:fastEta.arrivalDate||fastEta.scheduledArrivalDate||finalFlightDate,arrivalTime:fastEta.arrivalTime||fastEta.scheduledArrivalTime,arrivalIsActual:fastEta.arrivalIsActual===true}
-        : await trackFlightArrivalEstimate({flightNo:finalFlightNo,date:finalFlightDate,destination:finalDestination}).catch(()=>null);
-      if(eta?.ok&&eta.arrivalTime){
-        shipment.scheduledArrivalDate=eta.arrivalDate||shipment.scheduledArrivalDate||'';
-        shipment.scheduledArrivalTime=eta.arrivalTime;
-        shipment.arrivalDate=eta.arrivalDate||shipment.arrivalDate||'';
-        shipment.arrivalTime=eta.arrivalTime;
-        shipment.arrivalIsActual=eta.arrivalIsActual===true;
-        shipment.arrivalEstimate=eta.arrivalIsActual!==true;
-        shipment.arrivalTimeZone=eta.arrivalTimeZone||'';
-        shipment.arrivalTimeSource=eta.arrivalTimeSource||eta.source||'Final-leg flight ETA';
-        shipment.arrivalEstimate=shipment.arrivalIsActual!==true;
-        shipment.status=shipment.arrivalIsActual===true?'ARRIVED':'IN TRANSIT';
-      }
-      // Even when the final-flight ETA source is temporarily unavailable,
-      // an intermediate-station arrival can never be promoted to final ARRIVED.
-      if(shipment.status==='ARRIVED'&&shipment.arrivalIsActual!==true)shipment.status='IN TRANSIT';
-    }
+  // A dated AWB leg is required. Do not search adjacent dates or infer a
+  // flight from a common route. The final-leg ETA is resolved separately.
+  if(vietnamFastPath&&shipment.originFlightDate&&shipment.originFlightNo&&!shipment.departureTime){
+    shipment.departureFlightNo=shipment.originFlightNo;
+    shipment.departureDate=shipment.originFlightDate;
   }
 
   const departureFlightNo=turkishFastPath?(shipment.departureFlightNo||''):(shipment.departureFlightNo||shipment.flightNo||'');
   const departureOrigin=turkishFastPath?(shipment.departureOrigin||shipment.origin||''):(shipment.departureOrigin||shipment.origin||'');
   const departureDestination=turkishFastPath?(shipment.departureDestination||''):(shipment.departureDestination||shipment.destination||'');
-  if(departureFlightNo&&departureOrigin){
+  if(departureFlightNo&&departureOrigin&&(!managedCarrier(mawb)||(!shipment.departureTime&&shipment.departureDate&&shipment.departureFlightNo))){
     const departureDate=shipment.departureDate||shipment.flightDate||shipment.arrivalDate||'';
     if(departureDate){
       const dep=await trackFlightStatusSnapshot({flightNo:departureFlightNo,origin:departureOrigin,destination:departureDestination,date:departureDate,departureOnly:true}).catch(()=>null);
@@ -1909,7 +1802,7 @@ async function handle(mawb,fallback={}){
     const vnFinalFlight=String(shipment.finalFlightNo||'').toUpperCase();
     const vnFinalDate=String(shipment.finalFlightDate||'');
     const vnFinalDestination=String(shipment.finalFlightDestination||shipment.destination||'').toUpperCase();
-    if(vnFinalFlight&&/^20\d{2}-\d{2}-\d{2}$/.test(vnFinalDate)&&vnFinalDestination){
+    if(vnFinalDestination===shipment.destination&&vnFinalFlight&&/^20\d{2}-\d{2}-\d{2}$/.test(vnFinalDate)&&vnFinalDestination){
       const vnSchedule=await trackFlightScheduleFast({
         flightNo:vnFinalFlight,
         date:vnFinalDate,
@@ -1917,7 +1810,7 @@ async function handle(mawb,fallback={}){
       }).catch(()=>null);
       const vnEta=(vnSchedule?.scheduledArrivalTime||vnSchedule?.arrivalTime)
         ? {
-            arrivalDate:vnSchedule.arrivalDate||vnSchedule.scheduledArrivalDate||vnFinalDate,
+            arrivalDate:vnSchedule.arrivalDate||vnSchedule.scheduledArrivalDate,
             arrivalTime:vnSchedule.arrivalTime||vnSchedule.scheduledArrivalTime,
             arrivalIsActual:vnSchedule.arrivalIsActual===true,
             arrivalTimeZone:vnSchedule.arrivalTimeZone||vnSchedule.scheduledArrivalTimeZone||'',
@@ -1929,18 +1822,17 @@ async function handle(mawb,fallback={}){
             destination:vnFinalDestination
           }).catch(()=>null);
 
-      if(vnEta?.arrivalTime){
+      if(vnEta?.arrivalTime&&vnEta.arrivalDate){
         shipment.scheduledArrivalDate=vnEta.arrivalDate||vnFinalDate;
         shipment.scheduledArrivalTime=vnEta.arrivalTime;
         shipment.scheduledArrivalTimeZone=vnEta.arrivalTimeZone||'';
         shipment.arrivalDate=vnEta.arrivalDate||vnFinalDate;
         shipment.arrivalTime=vnEta.arrivalTime;
-        shipment.arrivalIsActual=vnEta.arrivalIsActual===true;
-        shipment.arrivalEstimate=vnEta.arrivalIsActual!==true;
+        shipment.arrivalIsActual=false;
+        shipment.arrivalEstimate=true;
         shipment.arrivalVerifiedAbsent=false;
         shipment.arrivalTimeZone=vnEta.arrivalTimeZone||'';
         shipment.arrivalTimeSource=vnEta.arrivalTimeSource||'VN final-leg schedule';
-        shipment.status=shipment.arrivalIsActual===true?'ARRIVED':'IN TRANSIT';
       }
     }
   }
@@ -2337,7 +2229,7 @@ async function handle(mawb,fallback={}){
     console.log('mawb_tracking_result',mawb,'OK','SCREENSHOT_VERIFIED',shipment.status,'shot',screenshotCaptured,'ocr',screenshotOcrUsed,'bookingDate',shipment.bookingDate||'','arrival',shipment.arrivalDate||'',shipment.arrivalTime||'','parts',Array.isArray(shipment.partShipments)?shipment.partShipments.length:0,'serverSaved',serverSaved);
     if(managedCarrier(mawb)&&storedFallback.mawb&&!serverSaved)
       return Response.json({ok:false,mawb,trackingError:'Tracking read succeeded but database save failed'},{status:503});
-    const provider=mawb.startsWith('072-')?(shipment.source||'Gulf Air AWB tracking'):mawb.startsWith('141-')?'flydubai Cargo official Accelya Tracking Details':mawb.startsWith('071-')?'Ethiopian Cargo official Track Your Shipment':mawb.startsWith('057-')?'Air France Cargo AFKLM official Track & Trace':mawb.startsWith('074-')?'KLM Cargo AFKLM official Track & Trace':mawb.startsWith('065-')?'Saudia Cargo deep direct track-shipment':mawb.startsWith('098-')?'Air India Cargo Portal':mawb.startsWith('125-')?'British Airways / IAG Cargo official Track & Trace':mawb.startsWith('157-')?'Qatar Cargo dedicated official browser':mawb.startsWith('160-')?'Cathay Cargo Terminal official tracking':mawb.startsWith('176-')?'Emirates eSkyCargo live page':mawb.startsWith('217-')?'THAI Cargo CHORUS public tracking':mawb.startsWith('229-')?'Kuwait Airways Cargo official tracking':mawb.startsWith('232-')?'Malaysia Airlines MASkargo official tracking':mawb.startsWith('235-')?'Turkish Cargo official tracking':mawb.startsWith('312-')?'IndiGo CarGo SmartKargo official form':mawb.startsWith('514-')?'Air Arabia Cargo details-screen screenshot':mawb.startsWith('910-')?'Oman Air Cargo dedicated official tracker':mawb.startsWith('738-')?'Vietnam Airlines CHAMP Track & Trace':mawb.startsWith('932-')?'Virgin Atlantic Cargo Track Cargo':etihadFastPath?'Etihad Cargo official shipment history':'Official page + screenshot verified';
+    const provider=managedCarrier(mawb)&&direct?.source?direct.source:mawb.startsWith('072-')?(shipment.source||'Gulf Air AWB tracking'):mawb.startsWith('141-')?'flydubai Cargo official Accelya Tracking Details':mawb.startsWith('071-')?'Ethiopian Cargo official Track Your Shipment':mawb.startsWith('057-')?'Air France Cargo AFKLM official Track & Trace':mawb.startsWith('074-')?'KLM Cargo AFKLM official Track & Trace':mawb.startsWith('065-')?'Saudia Cargo deep direct track-shipment':mawb.startsWith('098-')?'Air India Cargo Portal':mawb.startsWith('125-')?'British Airways / IAG Cargo official Track & Trace':mawb.startsWith('157-')?'Qatar Cargo dedicated official browser':mawb.startsWith('160-')?'Cathay Cargo Terminal official tracking':mawb.startsWith('176-')?'Emirates eSkyCargo live page':mawb.startsWith('217-')?'THAI Cargo CHORUS public tracking':mawb.startsWith('229-')?'Kuwait Airways Cargo official tracking':mawb.startsWith('232-')?'Malaysia Airlines MASkargo official tracking':mawb.startsWith('235-')?'Turkish Cargo official tracking':mawb.startsWith('312-')?'IndiGo CarGo SmartKargo official form':mawb.startsWith('514-')?'Air Arabia Cargo details-screen screenshot':mawb.startsWith('910-')?'Oman Air Cargo dedicated official tracker':mawb.startsWith('738-')?'Vietnam Airlines CHAMP Track & Trace':mawb.startsWith('932-')?'Virgin Atlantic Cargo Track Cargo':etihadFastPath?'Etihad Cargo official shipment history':'Official page + screenshot verified';
     return Response.json({ok:true,version:VERSION,provider,shipment,serverSaved,screenshotCaptured,screenshotVerified,screenshotOcrUsed,verification:{officialPage:browserResult?.officialTracker||direct?.officialTracker||airline.url||'',browserStage:browserResult?.debug?.stage||directResult?.debug?.stage||'',browserClicked:browserResult?.debug?.attempts?.[0]?.clicked||browserResult?.debug?.setup?.mode||browserResult?.debug?.clicked||directResult?.debug?.nextClicked||'',ocrStatusEvidence:ocr?.statusEvidence||'',ocrSnippet:ocr?.screenshotSnippet||'',bookingDateSource:shipment.bookingDateSource||'',emiratesShipmentId:mawb.startsWith('176-')?(directResult?.debug?.shipmentId||''):'',cathayFlightScreenshot:false,airArabiaNextClicked:mawb.startsWith('514-')?(directResult?.debug?.nextClicked||''):''},debug:{api:apiResult?.debug||null,direct:directResult?.debug||null,browser:browserResult?.debug||null,ocr:ocrResult?.debug||null}});
   }
 

@@ -44,3 +44,43 @@ test('IAG missing or different shipment cannot supply fields',()=>{
  assert.equal(parseBritishShipment('Shipment not found 125-24549403','125-24549403'),null);
  assert.equal(parseBritishShipment('235-24549403 2 Packages 20 kg','125-24549403'),null);
 });
+import {champResponse} from '../lib/vietnam.js';
+test('CHAMP picks the requested master and requires a final-station receipt',()=>{
+ const receipt={status:'Received from flight',timestamp:'14 Dec 2026 - 08:20'};
+ const record={awb:'738-12345678',origin:'DEL',destination:'LHR',pieces:'12',weight:'285 kg',
+   routingList:[{flightOrigin:'DEL',flightDest:'HAN'},{flightOrigin:'HAN',flightDest:'LHR'}],
+   segmentList:{HAN:[receipt]}};
+ const response={success:true,trackingList:[{awb:'738-11111111',weight:'100 kg'},record]};
+ assert.equal(champResponse(response,'738-22222222'),null);
+ const transit=champResponse(response,record.awb).shipment;
+ assert.deepEqual([transit.via,transit.pieces,transit.weight,transit.status,transit.arrivalIsActual],['HAN','12','285','IN TRANSIT',false]);
+ record.segmentList.LHR=[receipt];
+ assert.equal(champResponse(response,record.awb).shipment.status,'ARRIVED');
+});
+test('split quantity displays use verified master totals once',()=>{
+ const patch=movementPatch({bags:'35+6',pieces:'35+6',weight:'866.5+148.5/1015',masterWeight:'1015',masterPieces:'41'});
+ assert.deepEqual([patch.bags,patch.pieces,patch.weight],['41','41','1015']);
+});
+import {carrierBrowserQueue} from '../lib/carrierBrowserQueue.js';
+import {iagNotFound} from '../lib/britishEntry.js';
+test('IAG flags a bad check digit only after a negative response',()=>{
+ assert.match(iagNotFound('125-24549403').reason,/CHECK DIGIT/);
+ assert.doesNotMatch(iagNotFound('125-24548764').reason,/CHECK DIGIT/);
+});
+test('browser queue serializes, coalesces, isolates results and releases failures',async()=>{
+ const lookup=carrierBrowserQueue();
+ let calls=0,active=0;
+ const run=async()=>{
+  calls++;
+  assert.equal(++active,1);
+  await new Promise(resolve=>setTimeout(resolve,5));
+  active--;
+  return {shipment:{bags:1}};
+ };
+ const [a,b]=await Promise.all([lookup('A',run),lookup('A',run),lookup('B',run)]);
+ a.shipment.bags=2;
+ assert.equal(b.shipment.bags,1);
+ assert.equal(calls,2);
+ await assert.rejects(lookup('C',()=>{throw Error('detached')}));
+ assert.equal((await lookup('C',run)).shipment.bags,1);
+});

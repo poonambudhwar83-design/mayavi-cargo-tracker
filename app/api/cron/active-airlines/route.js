@@ -26,7 +26,7 @@ function authorized(request){
   const actual=Buffer.from(request.headers.get('authorization')||'');
   return expected.length===actual.length&&timingSafeEqual(expected,actual);
 }
-async function refreshOne(sql,row,origin,internalKey){
+async function refreshOne(sql,row,origin,internalKey,timeoutMs){
   const awb=digits(row.awb);
   const mawb=awb.slice(0,3)+'-'+awb.slice(3);
   const checkedAt=new Date().toISOString();
@@ -36,7 +36,7 @@ async function refreshOne(sql,row,origin,internalKey){
       method:'POST',cache:'no-store',
       headers:{'content-type':'application/json','x-mayavi-internal-key':internalKey},
       body:JSON.stringify({mawb,currentShipment:row.data||{}}),
-      signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      signal:AbortSignal.timeout(timeoutMs)
     });
     result=await response.json().catch(()=>null);
     if(!response.ok||result?.ok!==true){
@@ -47,7 +47,7 @@ async function refreshOne(sql,row,origin,internalKey){
     reason=String(e?.message||e).slice(0,250);
   }
   const movement=result?.ok===true? safeAirlineMovementPatch(row.data||{},result.shipment||{}):null;
-  const verified=Boolean(result?.ok&&movement);
+  const verified=Boolean(result?.ok&&(movement||managedCarrier(awb)&&result.serverSaved===true));
   const patch={
     backendAutoRefresh:true,
     backendCronAttemptAt:checkedAt,
@@ -142,10 +142,16 @@ export async function GET(request){
     // so internal /api/track requests reach the airline adapters.
     const origin=process.env.VERCEL_ENV==='production'
       ?'https://tracker.mayavicargo.com':new URL(request.url).origin;
+    // Three normal rounds use 225s. Spend at most 20s extra across
+    // the four repaired carriers, retaining the existing limit for others.
     const results=[];
+    let reserve=20000;
     for(let i=0;i<selected.length;i+=CONCURRENCY){
-      const round=await Promise.allSettled(selected.slice(i,i+CONCURRENCY)
-        .map(row=>refreshOne(sql,row,origin,key)));
+      const batch=selected.slice(i,i+CONCURRENCY);
+      const extra=batch.some(r=>managedCarrier(r.awb))?reserve:0;
+      reserve-=extra;
+      const round=await Promise.allSettled(batch.map(row=>
+        refreshOne(sql,row,origin,key,REQUEST_TIMEOUT_MS+(managedCarrier(row.awb)?extra:0))));
       for(const item of round){
         results.push(item.status==='fulfilled'?item.value:
           {verified:false,error:String(item.reason?.message||item.reason).slice(0,200)});
