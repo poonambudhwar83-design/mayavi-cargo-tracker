@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect} from 'react';
-import {PaperPerformance} from './StocksDashboard.js';
+import {PaperPerformance} from './CommodityPaperPerformance.js';
 const items=[
  {key:'GOLD',name:'Gold',icon:'Au',risk:'Interest rates, USD and global risk sentiment'},
  {key:'SILVER',name:'Silver',icon:'Ag',risk:'Precious-metal prices and industrial demand'},
