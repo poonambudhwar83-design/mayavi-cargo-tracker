@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import BooksStrategy from './BooksStrategy.js';
 import StockTradeResults from './StockTradeResults.js';
 import { activeStockMarkets as MARKETS } from '../lib/stocksMarkets.mjs';
-import { hasLiveScoreData } from '../lib/stocksScoreDisplay.mjs';
+import { earlyPaperPlan, hasLiveScoreData } from '../lib/stocksScoreDisplay.mjs';
 const fmt=(x,d=2)=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toLocaleString('en-IN',{maximumFractionDigits:d});
 const time=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
 const box={border:'1px solid #cbd5e1',borderRadius:12,padding:14,background:'#fff',minWidth:0};
@@ -53,6 +53,7 @@ function IndexScoreDisplay({data,clock,error}){
   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,margin:'6px 0'}}>
    {[['ce','CALL','#166534'],['pe','PUT','#b91c1c']].map(([side,label,color])=>{
     const score=available?scores[side]:null;
+    const plan=earlyPaperPlan(data,side,live,clock);
     const strike=data?.expectedWatch?.base?.[side]?.strike;
     return <div key={side} style={{padding:8,border:'1px solid #cbd5e1',borderRadius:8}}>
      <strong style={{color}}>{label} {score===null?'—':score+'/100'}</strong>
@@ -61,6 +62,17 @@ function IndexScoreDisplay({data,clock,error}){
       <div style={{width:score+'%',height:'100%',background:color,borderRadius:4}}/>
      </div>}
      <div>Expected strike {strike?fmt(strike,0)+' '+side.toUpperCase():'—'}</div>
+     {plan&&<div style={{marginTop:6,lineHeight:1.5}}>
+      <strong style={{color}}>EARLY ENTRY · PAPER</strong>
+      <div>LTP ₹{fmt(plan.ltp)}</div>
+      {plan.entry>0&&<strong>Entry (ask) ₹{fmt(plan.entry)}</strong>}
+      {plan.pending?<div style={{color:'#92400e'}}>{plan.pending}</div>:<>
+       <div style={{color:'#b91c1c'}}>SL ₹{fmt(plan.stop)}</div>
+       <div>Target 1 ₹{fmt(plan.target1)}</div>
+       <div>Target 2 ₹{fmt(plan.target2)}</div>
+       <small>{plan.source}</small>
+      </>}
+     </div>}
     </div>;
    })}
   </div>
