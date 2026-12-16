@@ -10,7 +10,7 @@ import ImportFinanceSection from './ImportFinanceSection.js';
 import ImportCustomerAllocation from './ImportCustomerAllocation.js';
 import PersonalAccountsDashboard from './PersonalAccountsDashboard.js';
 import PersonalDailyExpensesDashboard from './PersonalDailyExpensesDashboard.js';
-import StocksDashboard from './StocksDashboard.js';
+import StocksDashboard from './StocksWithActualLedger.js';
 import CommodityDashboard from './CommodityDashboard.js';
 import SalaryDashboard from './SalaryDashboard.js';
 import EmployeeAttendanceDashboard from './EmployeeAttendanceDashboard.js';
