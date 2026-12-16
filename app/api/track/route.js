@@ -1,3 +1,4 @@
+import { validMovement, withMovementTimes } from '../../../lib/qatarAirIndiaMovement.js';
 import { carrierBrowserQueue } from '../../../lib/carrierBrowserQueue.js';
 import { managedCarrier, movementPatch } from '../../../lib/carrierRefresh.js';
 import { trackAtlasAir } from '../../../lib/atlasAir.js';
@@ -278,10 +279,14 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
       patch.offloadEvidence='';patch.offloadStation='';
     }
   }
-  if(managedCarrier(mawb)){
+  if(managedCarrier(mawb)||mawb.startsWith('157-')){
     const current=await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb}`;
     if(!current.length)return {saved:false,reason:'MISSING_MASTER'};
-    const safe=movementPatch({...patch,carrierFailures:0,trackingError:'',manualHint:''},current[0].data);
+    let safe=movementPatch({...patch,carrierFailures:0,trackingError:'',manualHint:''},current[0].data);
+    if(/^(098|157)-/.test(mawb)){
+      if(!validMovement(tracked,current[0].data))return {saved:false,reason:'STALE_MOVEMENT'};
+      safe=withMovementTimes(safe,tracked,current[0].data);
+    }
     // Merge operator choices against the exact snapshot used by the version guard.
     const prior=current[0].data;
     if(safe.partShipments){
@@ -1163,6 +1168,13 @@ async function handle(mawb,fallback={}){
   const savedFallback=(qatarFastPath||malaysiaFastPath)?{
     flightNo:effectiveFallback.flightNo||'',flightDate:effectiveFallback.flightDate||'',bookingDate:effectiveFallback.bookingDate||'',bookingTime:effectiveFallback.bookingTime||'',bags:effectiveFallback.bags||'',pieces:effectiveFallback.pieces||effectiveFallback.bags||'',weight:effectiveFallback.weight||'',departureDate:effectiveFallback.departureDate||'',departureTime:effectiveFallback.departureTime||'',origin:effectiveFallback.origin||'',destination:effectiveFallback.destination||'',via:effectiveFallback.via||'',departureFlightNo:effectiveFallback.departureFlightNo||'',departureOrigin:effectiveFallback.departureOrigin||'',departureDestination:effectiveFallback.departureDestination||'',finalFlightNo:effectiveFallback.finalFlightNo||'',finalFlightDate:effectiveFallback.finalFlightDate||'',finalFlightOrigin:effectiveFallback.finalFlightOrigin||'',finalFlightDestination:effectiveFallback.finalFlightDestination||'',finalFlightDeparted:effectiveFallback.finalFlightDeparted===true,scheduledDeparture:effectiveFallback.scheduledDeparture||'',scheduledArrivalDate:effectiveFallback.scheduledArrivalDate||'',scheduledArrivalTime:effectiveFallback.scheduledArrivalTime||'',arrivalDate:effectiveFallback.arrivalDate||'',arrivalTime:effectiveFallback.arrivalTime||'',arrivalIsActual:effectiveFallback.arrivalIsActual===true,status:effectiveFallback.status||'',source:effectiveFallback.source||''
   }:{};
+  if((airIndiaFastPath||qatarFastPath)&&!direct){
+    return Response.json({ok:false,mawb,trackingError:directResult?.reason||'Official tracking unavailable'},{status:503});
+  }
+  // Keep saved IST clocks out of the local-time parser.
+  if(qatarFastPath){
+    for(const key of ['departureDate','departureTime','arrivalDate','arrivalTime','scheduledArrivalDate','scheduledArrivalTime','arrivalIsActual'])delete savedFallback[key];
+  }
   let shipment={...savedFallback,mawb,carrierCode:airline.iata||'',airlineName:airline.name||'',officialTracker:airline.url||''};
   if(api)shipment=mergeNonEmpty(shipment,api);
   if(direct)shipment=mergeNonEmpty(shipment,direct);
@@ -1367,7 +1379,7 @@ async function handle(mawb,fallback={}){
   const departureFlightNo=turkishFastPath?(shipment.departureFlightNo||''):(shipment.departureFlightNo||shipment.flightNo||'');
   const departureOrigin=turkishFastPath?(shipment.departureOrigin||shipment.origin||''):(shipment.departureOrigin||shipment.origin||'');
   const departureDestination=turkishFastPath?(shipment.departureDestination||''):(shipment.departureDestination||shipment.destination||'');
-  if(departureFlightNo&&departureOrigin&&(!managedCarrier(mawb)||(!shipment.departureTime&&shipment.departureDate&&shipment.departureFlightNo))){
+  if(!(qatarFastPath&&direct?.departureIsActual)&&departureFlightNo&&departureOrigin&&(!managedCarrier(mawb)||(!shipment.departureTime&&shipment.departureDate&&shipment.departureFlightNo))){
     const departureDate=shipment.departureDate||shipment.flightDate||shipment.arrivalDate||'';
     if(departureDate){
       const dep=await trackFlightStatusSnapshot({flightNo:departureFlightNo,origin:departureOrigin,destination:departureDestination,date:departureDate,departureOnly:true}).catch(()=>null);
@@ -1393,7 +1405,7 @@ async function handle(mawb,fallback={}){
   if(airIndiaFastPath&&shipment.offloadReconciliationPending!==true&&shipment.departureIsActual===true&&shipment.flightNo&&shipment.departureDate&&shipment.origin&&shipment.destination&&shipment.arrivalIsActual!==true&&!shipment.arrivalTime&&!parseAirIndiaTrackingView(directResult?.debug?.trackingViewSample||directResult?.debug?.summarySample||'',{...shipment,mawb,flightNo:direct?.flightNo||shipment.flightNo,flightDate:direct?.flightDate||shipment.flightDate})){
     const eta=await trackFlightArrivalEstimate({
       flightNo:shipment.flightNo,
-      date:shipment.departureDate,
+      date:direct.flightDate||shipment.departureDate,
       destination:shipment.destination
     }).catch(()=>null);
     if(eta?.ok&&eta.arrivalTime){
@@ -2186,7 +2198,12 @@ async function handle(mawb,fallback={}){
     }
   }
 
-  if(managedCarrier(mawb))shipment=movementPatch(shipment,storedFallback);
+  if(airIndiaFastPath||qatarFastPath){
+    if(!validMovement(shipment,storedFallback)){
+      return Response.json({ok:false,mawb,trackingError:'Inconsistent airline chronology or status. Previous movement retained.'},{status:503});
+    }
+    shipment=withMovementTimes(movementPatch(shipment,storedFallback),shipment,storedFallback);
+  }else if(managedCarrier(mawb))shipment=movementPatch(shipment,storedFallback);
   const verifiedStatus=shipment.status&&shipment.status!=='TRACKING';
   const directScreenshot=Boolean(directResult?.screenshotCaptured);
   const directOcr=Boolean(directResult?.screenshotOcrUsed);
@@ -2227,7 +2244,7 @@ async function handle(mawb,fallback={}){
       catch(e){console.log('mobile_tracking_save_error',mawb,e?.message||String(e));}
     }
     console.log('mawb_tracking_result',mawb,'OK','SCREENSHOT_VERIFIED',shipment.status,'shot',screenshotCaptured,'ocr',screenshotOcrUsed,'bookingDate',shipment.bookingDate||'','arrival',shipment.arrivalDate||'',shipment.arrivalTime||'','parts',Array.isArray(shipment.partShipments)?shipment.partShipments.length:0,'serverSaved',serverSaved);
-    if(managedCarrier(mawb)&&storedFallback.mawb&&!serverSaved)
+    if((managedCarrier(mawb)||qatarFastPath)&&storedFallback.mawb&&!serverSaved)
       return Response.json({ok:false,mawb,trackingError:'Tracking read succeeded but database save failed'},{status:503});
     const provider=managedCarrier(mawb)&&direct?.source?direct.source:mawb.startsWith('072-')?(shipment.source||'Gulf Air AWB tracking'):mawb.startsWith('141-')?'flydubai Cargo official Accelya Tracking Details':mawb.startsWith('071-')?'Ethiopian Cargo official Track Your Shipment':mawb.startsWith('057-')?'Air France Cargo AFKLM official Track & Trace':mawb.startsWith('074-')?'KLM Cargo AFKLM official Track & Trace':mawb.startsWith('065-')?'Saudia Cargo deep direct track-shipment':mawb.startsWith('098-')?'Air India Cargo Portal':mawb.startsWith('125-')?'British Airways / IAG Cargo official Track & Trace':mawb.startsWith('157-')?'Qatar Cargo dedicated official browser':mawb.startsWith('160-')?'Cathay Cargo Terminal official tracking':mawb.startsWith('176-')?'Emirates eSkyCargo live page':mawb.startsWith('217-')?'THAI Cargo CHORUS public tracking':mawb.startsWith('229-')?'Kuwait Airways Cargo official tracking':mawb.startsWith('232-')?'Malaysia Airlines MASkargo official tracking':mawb.startsWith('235-')?'Turkish Cargo official tracking':mawb.startsWith('312-')?'IndiGo CarGo SmartKargo official form':mawb.startsWith('514-')?'Air Arabia Cargo details-screen screenshot':mawb.startsWith('910-')?'Oman Air Cargo dedicated official tracker':mawb.startsWith('738-')?'Vietnam Airlines CHAMP Track & Trace':mawb.startsWith('932-')?'Virgin Atlantic Cargo Track Cargo':etihadFastPath?'Etihad Cargo official shipment history':'Official page + screenshot verified';
     return Response.json({ok:true,version:VERSION,provider,shipment,serverSaved,screenshotCaptured,screenshotVerified,screenshotOcrUsed,verification:{officialPage:browserResult?.officialTracker||direct?.officialTracker||airline.url||'',browserStage:browserResult?.debug?.stage||directResult?.debug?.stage||'',browserClicked:browserResult?.debug?.attempts?.[0]?.clicked||browserResult?.debug?.setup?.mode||browserResult?.debug?.clicked||directResult?.debug?.nextClicked||'',ocrStatusEvidence:ocr?.statusEvidence||'',ocrSnippet:ocr?.screenshotSnippet||'',bookingDateSource:shipment.bookingDateSource||'',emiratesShipmentId:mawb.startsWith('176-')?(directResult?.debug?.shipmentId||''):'',cathayFlightScreenshot:false,airArabiaNextClicked:mawb.startsWith('514-')?(directResult?.debug?.nextClicked||''):''},debug:{api:apiResult?.debug||null,direct:directResult?.debug||null,browser:browserResult?.debug||null,ocr:ocrResult?.debug||null}});

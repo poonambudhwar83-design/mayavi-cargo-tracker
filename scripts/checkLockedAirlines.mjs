@@ -21,11 +21,11 @@ const locked = Object.freeze({
   'lib/airFranceCargoService.js':'8701ac7fef824fc7049a86c52926e1bdc7ed772a',
   'lib/airFranceFlightDate.js':'47176191ffbfd5c2d674a7bb837179b7d6fe2177',
   'lib/airFranceParcels.js':'325ac48cf426c27c4fd766340c6f807cdc944e0f',
-  'lib/airIndia.js':'095b07bef4e9171e203af1c95c1348e36bf8ebab',
+  'lib/airIndia.js':'d8c25332cc782ac43442fcc8cab3404a8a53af56',
   'lib/airIndiaOffloadReconcile.js':'ba3186dfc4db9833bfdc934c72ccd207bbb77b45',
-  'lib/airIndiaPartLoads.js':'2737f3e2d5d32ad1288e3162d1dd1f75ba0396ed',
+  'lib/airIndiaPartLoads.js':'2cf4535b0f8044318d16a56e8eb13c52836b459a',
   'lib/airIndiaScheduleEta.js':'c797817fed46438eca4151a0ba8bbf5956194e06',
-  'lib/airIndiaTrackingView.js':'f8df1d334ef6e3eacf097548873b03b1da2044c7',
+  'lib/airIndiaTrackingView.js':'91a931ebbe3e420ca0e8e3504d5107b20894c1ec',
   'lib/atlasAir.js':'7f667d63b9da1f0e3a62401180b719087b79f963',
   'lib/atlasMovement.js':'e7f86f6ce00aa9048697d08207412dc905e87cf5',
   'lib/british.js':'e753b2daa08e76df3cf27f7f497e7e974c857ab3',
@@ -63,7 +63,8 @@ const locked = Object.freeze({
   'lib/malaysia.js':'42ce8ceddf8ab40513c9040030051c27daf58715',
   'lib/malaysiaTrackingOne.js':'1955ac29a85c962fa4762b6e1415ea8b10d3ac38',
   'lib/oman.js':'121748e514c484368872d1bf8fd3d0d2865c2852',
-  'lib/qatar.js':'ab68092a574efd385c483a434ca592a19837f09b',
+  'lib/qatarAirIndiaMovement.js':'31676ae677c5c272e6f047b0ef46a7ab30005387',
+  'lib/qatar.js':'574bbd4355313dadeadcfabc313d012054717274',
   'lib/saudiaBrowser.js':'a84676542fdf055e2814f6c118bd66318bb6749d',
   'lib/saudiaCardStep.js':'88b75735526ca1365d2c9060d874d1865968e846',
   'lib/saudiaChina.js':'d867dd3e99b4076403e5a5a4cb660ba741fd8ed5',
@@ -159,7 +160,7 @@ for (const [filename,expected] of Object.entries(locked)){
  // Avoid freezing the whole shared route; guard only the Cathay integration
  // contract, so KLM/other fixes may still be deployed independently.
 const sharedRoute=readFileSync('app/api/track/route.js','utf8');
-// Air India 098 adapter is temporarily unlocked; retain source-contract safety tests. The dedicated
+// Air India 098 and Qatar 157 are locked after the destination and IST fixes. The dedicated
 // parser is SHA-protected above; guard only its shared-route integration here
 // so other airline fixes and global refresh cadence remain editable.
 const airIndiaRouteContract=[
