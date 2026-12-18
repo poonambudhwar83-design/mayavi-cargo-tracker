@@ -1267,8 +1267,10 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
      try{
        const res=await fetch('/api/shipments',{
          method:'PATCH',credentials:'include',headers:{'content-type':'application/json'},
-         body:JSON.stringify({mawb:row.mawb,mailSent:sent,partKey:physicalId,
-           operation:group?'emiratesGroupMail':unified?'kuwaitMasterMail':undefined,group:group||undefined})
+         body:JSON.stringify(group
+           ? {mawb:row.mawb,mailSent:sent,operation:'emiratesGroupMail',group}
+           : {mawb:row.mawb,mailSent:sent,partKey:physicalId,
+              operation:unified?'kuwaitMasterMail':undefined})
        });
        const data=await res.json();
        if(!data.ok)throw new Error(data.error||'Mail update failed');
