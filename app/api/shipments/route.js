@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
 import { readSession } from '../../../lib/mayaviAuth.js';
+import {setEmiratesMail} from '../../../lib/emiratesGroup.js';
 import { partIdentity, mergePartMail, mergePartCustoms } from '../../../lib/partMail.js';
 import { preserveCathayFlight } from '../../../lib/cathayPreserve.js';
 import { guardCathayFinalArrival } from '../../../lib/cathayFinalArrival.js';
@@ -463,7 +464,14 @@ export async function PATCH(request){
       }
       const date=new Date().toISOString();
       const updated={...previous.data};
-      if(kuwaitBulk){
+      if(body.operation==='emiratesGroupMail'){
+        const grouped=awb.startsWith('176')&&!partKey&&shipmentType(updated.shipmentType)==='IMPORT'
+          &&setEmiratesMail({...updated,mawb:awb},body.group,body.mailSent,date);
+        if(!grouped)return Response.json({ok:false,error:'Emirates load changed. Refresh and check the parts.'},{status:409});
+        updated.mailSent=grouped.mailSent;
+        updated.mailUpdatedAt=date;
+        updated.partShipments=grouped.partShipments;
+      }else if(kuwaitBulk){
         // A full KU cargo DEP is one operator-visible master, yet historical
         // physical parts retain their IDs, weights, timestamps and notes.
         // Validate again during each compare-and-swap retry.
