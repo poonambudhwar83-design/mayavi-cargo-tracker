@@ -17,7 +17,7 @@ assert.equal(guardCathayFinalArrival({...base,status:'DELIVERED'},now).status,'D
 assert.equal(guardCathayFinalArrival({...base,mawb:'065-11493775'},now).status,'ARRIVED');
 
 import { parseCathayBookingStatus } from '../lib/cathay-browser-fallback.js';
-import { cathayRefreshDecision } from '../lib/cathayRefreshPolicy.js';
+import { cathayRefreshDecision, cathayBookingProbeDue } from '../lib/cathayRefreshPolicy.js';
 const booking='AWB 160-18865044 Booking Status HKG to DEL CX679 12 pc(s) | 312.50 kg HKG 27 OCT 2026 09:20 Actual DEL 27 OCT 2026 15:35 Estimated Shipment History';
 const planned=parseCathayBookingStatus(booking,'160-18865044');
 assert.equal(planned.flightNo,'CX679');
@@ -90,3 +90,11 @@ assert.ok(cxReader.includes('el.scrollHeight>el.clientHeight+80'), 'Nested booki
 assert.ok(cxReader.includes("if(control&&control.getAttribute('aria-expanded')==='false')control.click()"), 'Expanded details must not be collapsed');
 
 console.log('Cathay future-arrival, allotment, timezone and recurring refresh tests passed.');
+
+// A failed master is eligible again on the next five-minute cycle; heavier
+// booking lookup is throttled independently so the fast cron remains useful.
+const failedCx={status:'BOOKED',cxAutoLastError:'CATHAY TERMINAL DATA NOT AVAILABLE',cxAutoAttemptAt:new Date(tick-5*60000).toISOString()};
+assert.equal(cathayRefreshDecision(failedCx,'ACTIVE',tick).due,true);
+assert.equal(cathayRefreshDecision(failedCx,'SKIP',tick).due,false);
+assert.equal(cathayBookingProbeDue(failedCx,tick),true);
+assert.equal(cathayBookingProbeDue({...failedCx,cxBookingProbeAt:new Date(tick-5*60000).toISOString()},tick),false);
