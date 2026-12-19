@@ -32,14 +32,14 @@ const locked = Object.freeze({
   'lib/britishEntry.js':'bd6ee0c08f4f7a3f32a2e3724eed938cc3aef014',
   'lib/britishEntryV2.js':'34c1a99c5021951a41d6101beaee2c45602c75c4',
   'lib/britishWeight.js':'c7a8b09b697d6e6faa5f006b331113367e44d8ba',
-  'lib/cathay-browser-fallback.js':'52437c2be64395e710fd41952fd46b7725d7759f',
+  // Owner-approved temporary CX unlock 2026-12-19: lib/cathay-browser-fallback.js
   'lib/cathay-september-browser-fallback.js':'60fc97c1b2d3d7e2d4dc336b5b7e439801428554',
   'lib/cathay-september.js':'145c387ef68b390d48085a66aba6b5ec84935da3',
   'lib/cathay.js':'9ca984d6d5f1501229572280790b97eec724032b',
   'lib/cathayBookingApi.js':'485be39789730f8394eab1b3bfe9e921a8936404',
   'lib/cathayFinalArrival.js':'dd5df361b50618a6788e0768fffb3dc0b1d19831',
   'lib/cathayPreserve.js':'2f6aa735d66f437ac55063dac7101e4d8d43f55e',
-  'lib/cathayRefreshPolicy.js':'aeb81579102801206435a2754537639f3a662df6',
+  // Owner-approved temporary CX unlock 2026-12-19: lib/cathayRefreshPolicy.js
   'lib/cathaySourceMap.js':'fef97c8e686ac51c66184a6bcbe9eb3f591321f8',
   'lib/emirates.js':'da9c39ca37db28a1b8b127b874e6bd7063942166',
   'lib/emiratesEsky.js':'c974abe59a015f40f3c5167480e78af25c56b50d',
