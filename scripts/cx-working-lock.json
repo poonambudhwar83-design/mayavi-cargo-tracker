@@ -3,14 +3,11 @@
   "lockedAt": "2026-11-12",
   "sourceCommit": "d99862852a25488106b0bf08ee6a58e98c33ae21",
   "recoveryBranch": "cx-locked-working-2026-11-12",
-  "note": "Owner-approved CX recovery: Oct physical keyboard+Tab and official home-page fallback when Track & Trace subpage has no AWB input; Sept browser parser and Nov-12 terminal-first sources retained, failed AWB hourly cooldown.",
+  "note": "Owner-approved CX recovery: Oct physical keyboard+Tab and official home-page fallback when Track & Trace subpage has no AWB input; Sept browser parser and Nov-12 terminal-first sources retained, failed AWB hourly cooldown. Owner-approved temporary unlock 2026-12-19: browser form, refresh policy and CX cron only; all other files remain protected.",
   "files": {
     "lib/cathay.js": "9ca984d6d5f1501229572280790b97eec724032b",
-    "lib/cathay-browser-fallback.js": "52437c2be64395e710fd41952fd46b7725d7759f",
     "lib/cathay-september.js": "145c387ef68b390d48085a66aba6b5ec84935da3",
     "lib/cathay-september-browser-fallback.js": "60fc97c1b2d3d7e2d4dc336b5b7e439801428554",
-    "lib/cathayRefreshPolicy.js": "aeb81579102801206435a2754537639f3a662df6",
-    "app/api/cron/cathay/route.js": "440510a916e4cdf7110ea940a7f7d503685384bb",
     "app/api/cathay-region/route.js": "89dc7e2c7b4a7c19af3ed214f4570ed5b953a11d",
     "lib/cathayBookingApi.js": "485be39789730f8394eab1b3bfe9e921a8936404"
   }
