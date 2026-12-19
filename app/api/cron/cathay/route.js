@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { refreshScope } from '../../../../lib/autoRefreshScope.js';
-import { cathayRefreshDecision } from '../../../../lib/cathayRefreshPolicy.js';
+import { cathayRefreshDecision, cathayBookingProbeDue } from '../../../../lib/cathayRefreshPolicy.js';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -27,6 +27,7 @@ async function refreshOne(sql,row,origin,key,fast=false){
   const awb=digits(row.awb),mawb=awb.slice(0,3)+'-'+awb.slice(3),start=Date.now();
   const trackingOrigin=process.env.MAYAVI_TRACKING_ORIGIN||'https://tracker.mayavicargo.com';
   let lastError='Tracking request failed',lastStatus=0;
+  const probePatch=fast?{}:{cxBookingProbeAt:new Date(start).toISOString()};
   for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
     try{
       const response=await fetch(trackingOrigin+'/api/track',{
@@ -43,7 +44,7 @@ async function refreshOne(sql,row,origin,key,fast=false){
       if(saved){
         // A successful verification clears the CX-only failure cooldown.
         await sql.query("UPDATE mayavi_shipments SET data=data || $1::jsonb WHERE awb=$2",
-          [JSON.stringify({cxAutoAttemptAt:new Date().toISOString(),cxAutoLastError:''}),awb]);
+          [JSON.stringify({...probePatch,cxAutoAttemptAt:new Date(start).toISOString(),cxAutoLastError:''}),awb]);
         return {mawb,ok:true,attempts:attempt,fast,detailsComplete,
           incomplete:!detailsComplete,status:s.status||'',
           arrivalDate:s.arrivalDate||'',arrivalTime:s.arrivalTime||'',
@@ -63,7 +64,7 @@ async function refreshOne(sql,row,origin,key,fast=false){
   // The CX scheduling policy will retry this AWB after its cooldown, not 5 min.
   try{
     await sql.query("UPDATE mayavi_shipments SET data=data || $1::jsonb WHERE awb=$2",
-      [JSON.stringify({cxAutoAttemptAt:new Date().toISOString(),
+      [JSON.stringify({...probePatch,cxAutoAttemptAt:new Date(start).toISOString(),
         cxAutoLastError:lastError}),awb]);
   }catch(e){console.warn('cathay_failure_cooldown_save_failed',mawb,String(e?.message||e).slice(0,150));}
   console.warn('cathay_refresh_attempts_exhausted',JSON.stringify({mawb,attempts:MAX_ATTEMPTS,error:lastError}));
@@ -101,20 +102,17 @@ export async function GET(request){
         Number(b.unresolved)-Number(a.unresolved)||
         Number(b.recent)-Number(a.recent)||a.checkedAt-b.checkedAt)
       .slice(0,MAX_PER_TICK);
-    // September terminal-first tracking now runs through a certificate-
-    // verifying browser when Node's TLS chain is incomplete. Prefer this
-    // proven AWB-specific RCS/departure path every five minutes.
-    // Cathay's public Booking Status has been returning HTTP 403; attempting
-    // its full browser flow each half-hour made the entire cron time out.
-    // Probe Booking Status only at UTC 00:00/06:00/12:00/18:00, with
-    // on-demand manual refresh retaining the full September fallback.
-    const clock=new Date(now);
-    const fastRefresh=!(clock.getUTCHours()%6===0&&clock.getUTCMinutes()===0);
+    // Preserve the fast terminal path on all normal ticks. At most one
+    // missing-detail AWB gets a full official booking probe per tick and
+    // each AWB's expensive lookup is limited to once per 30 minutes.
+    const probe=candidate.filter(x=>cathayBookingProbeDue(x.row.data||{},now))
+      .sort((a,b)=>(Date.parse(a.row.data?.cxBookingProbeAt||'')||0)-(Date.parse(b.row.data?.cxBookingProbeAt||'')||0))[0];
+    const fastRefresh=!probe;
     const results=[];
     for(let i=0;i<candidate.length;i+=BATCH_SIZE){
       const settled=await Promise.allSettled(
         candidate.slice(i,i+BATCH_SIZE).map(x=>refreshOne(sql,x.row,
-          new URL(request.url).origin,key,fastRefresh)));
+          new URL(request.url).origin,key,x!==probe)));
       for(const s of settled)results.push(s.status==='fulfilled'?s.value:
         {ok:false,error:String(s.reason?.message||s.reason).slice(0,160)});
     }
@@ -123,7 +121,7 @@ export async function GET(request){
       inspected:rows.length,
       activeOrRecentlyCleared:rows.filter(row=>refreshScope(row.data||{},new Date(now))!=='SKIP').length,
       missingFlightOrArrival:rows.filter(row=>!row.data?.flightNo||!row.data?.arrivalDate||!row.data?.arrivalTime).length,
-      candidates:candidate.length,refreshed:results.filter(r=>r.ok).length,
+      candidates:candidate.length,refreshed:results.filter(r=>r.ok&&r.detailsComplete).length,
       incomplete:results.filter(r=>r.incomplete).length,
       failed:results.filter(r=>!r.ok).length,
       upstreamBlocked:results.filter(r=>/HTTP 403|UPSTREAM_403/i.test(r.error||'')).length,
