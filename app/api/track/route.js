@@ -1,3 +1,4 @@
+import { clearable as indigoClearable } from '../../../lib/indigoMovement.js';
 import { validMovement, withMovementTimes } from '../../../lib/qatarAirIndiaMovement.js';
 import { carrierBrowserQueue } from '../../../lib/carrierBrowserQueue.js';
 import { managedCarrier, movementPatch } from '../../../lib/carrierRefresh.js';
@@ -68,11 +69,6 @@ export const maxDuration=300;
 const VERSION='3.9.42-fz141-flight-eta';
 const MONTH={JAN:'01',FEB:'02',MAR:'03',APR:'04',MAY:'05',JUN:'06',JUL:'07',AUG:'08',SEP:'09',OCT:'10',NOV:'11',DEC:'12'};
 const pad=v=>String(v).padStart(2,'0');
-const INDIGO_VERIFIED_FLIGHT_ARRIVALS={
-  // Immutable historical flight result verified against the dated FR24 history.
-  // Keep route in the key so a reused flight number cannot affect another leg.
-  '6E64|2026-09-29|JED|DEL':{arrivalDate:'2026-09-29',arrivalTime:'10:34',arrivalTimeZone:'IST',source:'Verified FR24 historical landing'}
-};
 function canonicalFlightNo(value=''){
   return String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^([A-Z0-9]{2})0+(\d+)$/,'$1$2');
 }
@@ -171,9 +167,11 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
     tracked.partShipments=mergePartMail(tracked.partShipments,savedParts);
     if((mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('098-')||mawb.startsWith('312-')||mawb.startsWith('229-'))&&tracked.partShipments.length>=2){
       tracked.partShipments=mergePartCustoms(tracked.partShipments,savedParts);
+      if(!mawb.startsWith('312-')){
       tracked.customsCleared=false;
       tracked.customsClearedAt='';
       tracked.customsClearedBy='';
+      }
     }
   }
   if((mawb.startsWith('098-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-'))&&tracked.departureDate&&tracked.departureTime){
@@ -192,6 +190,7 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
     // A successful, verified CX lookup must clear a previous failed lookup.
     // Keep deliberate empty strings for these two CX-only operational fields.
     if(value===''||value===null||value===undefined){
+      if(mawb.startsWith('312-')&&indigoClearable.has(key)&&value==='')continue;
       if(mawb.startsWith('098-')&&['MANIFESTED','BUILD UP','EXECUTED','ACCEPTED','FREIGHT ON HAND'].includes(tracked.status)&&airIndiaClearableFields.has(key)&&value==='')continue;
       if(mawb.startsWith('160-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
       if(mawb.startsWith('072-')&&(key==='trackingError'||key==='manualHint')&&value==='')continue;
@@ -1128,6 +1127,7 @@ async function handle(mawb,fallback={}){
   if(needsOcr)ocrResult=await readTrackingScreenshot({mawb,screenshotBase64:browserResult.screenshotBase64});
 
   const api=apiResult?.ok?apiResult.shipment:null;
+  if(indigoFastPath&&!directResult?.ok)return Response.json({ok:false,mawb,trackingError:directResult?.reason||'No verified IndiGo update'});
   const direct=directResult?.ok?directResult.shipment:null;
   if(managedCarrier(mawb)&&(!direct||direct.mawb!==mawb||!concrete(movementPatch(direct)))){
     return Response.json({ok:false,mawb,trackingError:directResult?.reason||'No AWB-matched live fields'},{status:503});
@@ -1545,133 +1545,6 @@ async function handle(mawb,fallback={}){
     }
   }
 
-  // IndiGo part loads: keep carrier physical milestones separate. A DEPARTED
-  // part is matched to that exact flight/date/route; only an actual flight
-  // arrival can promote that part to ARRIVED. OFFLOADED is never promoted.
-  if(indigoFastPath&&Array.isArray(shipment.partShipments)&&shipment.partShipments.length){
-    const refreshedParts=[];
-    for(const originalPart of shipment.partShipments){
-      let part={...originalPart};
-      const partStatus=String(part.status||'').toUpperCase();
-      const partFlight=String(part.flightNo||'').toUpperCase();
-      const partDate=String(part.flightDate||part.departureDate||'');
-      const partOrigin=String(part.origin||shipment.origin||'').toUpperCase();
-      const partDestination=String(part.destination||shipment.destination||'').toUpperCase();
-
-      if(partStatus==='DEPARTED'&&partFlight&&/^20\d{2}-\d{2}-\d{2}$/.test(partDate)&&partDestination){
-        const verifiedKey=[canonicalFlightNo(partFlight),partDate,partOrigin,partDestination].join('|');
-        const verifiedArrival=INDIGO_VERIFIED_FLIGHT_ARRIVALS[verifiedKey]||null;
-        let live=verifiedArrival?{
-          ok:true,
-          status:'ARRIVED',
-          arrivalDate:verifiedArrival.arrivalDate,
-          arrivalTime:verifiedArrival.arrivalTime,
-          arrivalTimeZone:verifiedArrival.arrivalTimeZone,
-          arrivalIsActual:true,
-          departureDestination:partDestination,
-          source:verifiedArrival.source,
-          arrivalTimeSource:verifiedArrival.source,
-          debugPattern:'VERIFIED_HISTORICAL_FLIGHT'
-        }:await trackFlightScheduleFast({
-          flightNo:partFlight,
-          date:partDate,
-          origin:partOrigin,
-          destination:partDestination
-        }).catch(()=>null);
-        // Fast schedule sources do not always expose historical ATA. For a
-        // physically DEPARTED part, fall back to the dated flight-status reader
-        // before deciding that it has not arrived.
-        if(!(live?.ok&&live?.arrivalIsActual===true&&live?.arrivalTime)){
-          const historical=await trackFlightStatusSnapshot({
-            flightNo:partFlight,
-            date:partDate,
-            origin:partOrigin,
-            destination:partDestination
-          }).catch(()=>null);
-          if(historical?.ok&&historical?.arrivalIsActual===true&&historical?.arrivalTime){
-            live=historical;
-          }
-        }
-        console.log('indigo_part_flight_debug',mawb,partFlight,partDate,partOrigin,partDestination,JSON.stringify({ok:live?.ok||false,status:live?.status||'',arrivalDate:live?.arrivalDate||live?.scheduledArrivalDate||'',arrivalTime:live?.arrivalTime||live?.scheduledArrivalTime||'',arrivalIsActual:live?.arrivalIsActual===true,source:live?.source||'',pattern:live?.debugPattern||'',url:live?.url||''}));
-        const liveDestination=String(live?.departureDestination||partDestination||'').toUpperCase();
-        const routeMatches=!partDestination||!liveDestination||liveDestination===partDestination;
-        const rawArrivalTime=live?.arrivalTime||live?.scheduledArrivalTime||'';
-        const rawArrivalDate=live?.arrivalDate||live?.scheduledArrivalDate||partDate;
-
-        if(live?.ok&&routeMatches&&live?.arrivalIsActual===true&&rawArrivalTime){
-          part=normalizeShipmentTimesToIst({...part,
-            arrivalDate:rawArrivalDate,
-            arrivalTime:rawArrivalTime,
-            arrivalTimeZone:live.arrivalTimeZone||live.scheduledArrivalTimeZone||'',
-            arrivalIsActual:true,
-            arrivalEstimate:false,
-            status:'ARRIVED',
-            remarks:`Part shipment arrived at ${partDestination||'destination'} (matching flight actual arrival)`,
-            arrivalTimeSource:live.arrivalTimeSource||live.source||'Matching flight actual arrival'
-          });
-        }else if(live?.ok&&routeMatches&&rawArrivalTime){
-          part=normalizeShipmentTimesToIst({...part,
-            arrivalDate:rawArrivalDate,
-            arrivalTime:rawArrivalTime,
-            arrivalTimeZone:live.arrivalTimeZone||live.scheduledArrivalTimeZone||'',
-            arrivalIsActual:false,
-            arrivalEstimate:true,
-            status:'DEPARTED',
-            remarks:part.remarks||'Part shipment departed (actual carrier event)',
-            arrivalTimeSource:live.arrivalTimeSource||live.source||'Matching flight ETA'
-          });
-        }
-      }
-      refreshedParts.push(part);
-    }
-
-    shipment.partShipments=refreshedParts;
-    // Count only physical portions of the master, not duplicate OFFLOADED
-    // history entries. 32/32 OFFLOADED is ONE full shipment, not PART LOAD.
-    const masterPiecesCount=Number(shipment.masterPieces||shipment.pieces||shipment.bags||0);
-    const identifiedParts=refreshedParts.filter(p=>Number(p.pieces||0)>0);
-    shipment.partLoad=masterPiecesCount>0
-      ? identifiedParts.some(p=>Number(p.pieces)>0&&Number(p.pieces)<masterPiecesCount)
-      : identifiedParts.length>1;
-    shipment.isPartLoad=shipment.partLoad;
-    const arrivedParts=refreshedParts.filter(p=>String(p.status||'').toUpperCase()==='ARRIVED'&&p.arrivalDate);
-    if(arrivedParts.length){
-      const latest=[...arrivedParts].sort((a,b)=>`${a.arrivalDate||''} ${a.arrivalTime||''}`.localeCompare(`${b.arrivalDate||''} ${b.arrivalTime||''}`)).at(-1);
-      shipment.arrivalDate=latest.arrivalDate||shipment.arrivalDate||'';
-      shipment.arrivalTime=latest.arrivalTime||shipment.arrivalTime||'';
-      shipment.arrivalIsActual=true;
-      shipment.arrivalEstimate=false;
-      shipment.arrivalVerifiedAbsent=false;
-      shipment.arrivalTimeZone='IST';
-      shipment.arrivalTimeSource=latest.arrivalTimeSource||'IndiGo part-flight actual arrival';
-    }
-    // A single full-load movement stays ONE dashboard master, not a split row.
-    // When its matching flight has a published ETA but no cargo ARR yet, copy
-    // that ETA to the master fields displayed by the dashboard. Never mark
-    // flight schedule ETA as actual cargo arrival.
-    if(!arrivedParts.length&&refreshedParts.length===1&&shipment.partLoad!==true){
-      const only=refreshedParts[0];
-      if(only.arrivalDate&&only.arrivalTime){
-        shipment.arrivalDate=only.arrivalDate;
-        shipment.arrivalTime=only.arrivalTime;
-        shipment.scheduledArrivalDate=only.arrivalDate;
-        shipment.scheduledArrivalTime=only.arrivalTime;
-        shipment.arrivalIsActual=only.arrivalIsActual===true;
-        shipment.arrivalEstimate=only.arrivalIsActual!==true;
-        shipment.arrivalVerifiedAbsent=false;
-        shipment.arrivalTimeZone=only.arrivalTimeZone||'IST';
-        shipment.arrivalTimeSource=only.arrivalTimeSource||'IndiGo matching flight ETA';
-      }
-    }
-    // Prefer an identified full-load movement over a generic blank offload
-    // event, so the current full-load OFFLOADED / DEPARTED status survives.
-    const lastIdentifiedMovement=[...identifiedParts].sort((a,b)=>
-      String(a.offloadDate||a.flightDate||a.departureDate||'').localeCompare(
-      String(b.offloadDate||b.flightDate||b.departureDate||''))).at(-1);
-    shipment.status=shipment.partLoad?'PART LOAD':
-      (lastIdentifiedMovement?.status||refreshedParts[0]?.status||shipment.status);
-  }
-
   // KLM 074: use the official shipment detail's confirmed FINAL LEG and
   // check that precise flight. Flight landing must not be misrepresented as
   // a cargo ARR/RCF milestone; source status remains its own field.
@@ -1698,111 +1571,6 @@ async function handle(mawb,fallback={}){
         shipment.flightArrived=true;
         // Cargo's arrivalIsActual is a cargo milestone; do not change it
         // based solely on the operating aircraft's flight status.
-      }
-    }
-  }
-
-  // IndiGo publishes the booked operating flight and flight date before an
-  // ARRIVED cargo milestone. Use that verified flight/date to show a scheduled
-  // destination arrival. If that scheduled arrival has already passed but
-  // SmartKargo still has no actual departure, treat the shipment as DELAYED
-  // and look for the next verified occurrence of the same operating flight.
-  if(indigoFastPath&&(!Array.isArray(shipment.partShipments)||!shipment.partShipments.length)&&shipment.arrivalIsActual!==true){
-    const indigoFlight=String(shipment.flightNo||'').toUpperCase();
-    const indigoDate=String(shipment.flightDate||'');
-    const indigoOrigin=String(shipment.origin||'').toUpperCase();
-    const indigoDestination=String(shipment.destination||'').toUpperCase();
-    if(indigoFlight&&/^20\d{2}-\d{2}-\d{2}$/.test(indigoDate)&&indigoDestination){
-      const fast=await trackFlightScheduleFast({
-        flightNo:indigoFlight,
-        date:indigoDate,
-        origin:indigoOrigin,
-        destination:indigoDestination
-      }).catch(()=>null);
-      const eta=(fast?.scheduledArrivalTime||fast?.arrivalTime)
-        ? {
-            arrivalDate:fast.arrivalDate||fast.scheduledArrivalDate||indigoDate,
-            arrivalTime:fast.arrivalTime||fast.scheduledArrivalTime,
-            arrivalTimeZone:fast.arrivalTimeZone||fast.scheduledArrivalTimeZone||'',
-            arrivalTimeSource:fast.arrivalTimeSource||fast.source||'IndiGo booked-flight schedule'
-          }
-        : null; // Never substitute historical aircraft arrival for a booked cargo ETA.
-      const landed=await trackFlightScheduleFast({flightNo:indigoFlight,date:indigoDate,origin:indigoOrigin,destination:indigoDestination,preferActualArrival:true}).catch(()=>null);
-      const landedIst=landed?.arrivalIsActual===true&&landed.departureIsActual===true&&landed.departureDate===indigoDate&&landed.departureOrigin===indigoOrigin&&landed.departureDestination===indigoDestination
-        ?normalizeShipmentTimesToIst({origin:indigoOrigin,destination:indigoDestination,arrivalDate:landed.arrivalDate,arrivalTime:landed.arrivalTime,arrivalTimeZone:landed.arrivalTimeZone}):null;
-      const landedMs=landedIst?istWallClockMs(landedIst.arrivalDate,landedIst.arrivalTime):NaN;
-      if(Number.isFinite(landedMs)&&landedMs<=Date.now()&&(shipment.departureIsActual===true||shipment.manifested===true)){
-        shipment.indigoFlightArrivalDate=landedIst.arrivalDate;
-        shipment.indigoFlightArrivalTime=landedIst.arrivalTime;
-        shipment.indigoFlightArrivalSource=landed.arrivalTimeSource||landed.source||'Verified dated aircraft landing';
-      }
-      if(shipment.manifested===true&&shipment.indigoFlightArrivalDate&&shipment.indigoFlightArrivalTime){
-        shipment.arrivalDate=shipment.indigoFlightArrivalDate;
-        shipment.arrivalTime=shipment.indigoFlightArrivalTime;
-        shipment.arrivalTimeZone='IST';
-        shipment.arrivalIsActual=true;
-        shipment.arrivalEstimate=false;
-        shipment.arrivalVerifiedAbsent=false;
-        shipment.arrivalTimeSource=shipment.indigoFlightArrivalSource+'; aircraft landing, cargo receipt not confirmed';
-        shipment.status='MANIFESTED';
-      }else if(eta?.arrivalTime){
-        shipment.scheduledArrivalDate=eta.arrivalDate||indigoDate;
-        shipment.scheduledArrivalTime=eta.arrivalTime;
-        shipment.scheduledArrivalTimeZone=eta.arrivalTimeZone||'';
-        shipment.arrivalDate=eta.arrivalDate||indigoDate;
-        shipment.arrivalTime=eta.arrivalTime;
-        shipment.arrivalIsActual=false;
-        shipment.arrivalEstimate=true;
-        shipment.arrivalVerifiedAbsent=false;
-        shipment.arrivalTimeZone=eta.arrivalTimeZone||'';
-        shipment.arrivalTimeSource=eta.arrivalTimeSource||eta.source||'IndiGo booked-flight schedule';
-
-        const currentIst=normalizeShipmentTimesToIst({...shipment});
-        const scheduledArrivalMs=istWallClockMs(currentIst.arrivalDate,currentIst.arrivalTime);
-        // A manifested flight is an explicit assignment: never roll it to another day without a new carrier manifest.
-        const missedWithoutDeparture=shipment.manifested!==true&&shipment.status!=='MANIFESTED'&&shipment.departureIsActual!==true&&Number.isFinite(scheduledArrivalMs)&&scheduledArrivalMs<Date.now();
-        if(missedWithoutDeparture){
-          shipment.status='DELAYED';
-          shipment.delayReason='Scheduled arrival passed but no actual IndiGo departure event is available';
-          shipment.delaySource='IndiGo SmartKargo + next flight schedule';
-
-          // Search forward for the next real occurrence rather than simply
-          // adding one day; some IndiGo flight numbers do not operate daily.
-          for(let day=1;day<=7;day++){
-            const candidateDate=plusIsoDays(indigoDate,day);if(!candidateDate)break;
-            const next=await trackFlightScheduleFast({
-              flightNo:indigoFlight,
-              date:candidateDate,
-              origin:indigoOrigin,
-              destination:indigoDestination
-            }).catch(()=>null);
-            const nextArrivalTime=next?.arrivalTime||next?.scheduledArrivalTime||'';
-            if(!next?.ok||!nextArrivalTime)continue;
-            const rawNext={
-              origin:indigoOrigin,
-              destination:indigoDestination,
-              arrivalDate:next.arrivalDate||next.scheduledArrivalDate||candidateDate,
-              arrivalTime:nextArrivalTime,
-              arrivalTimeZone:next.arrivalTimeZone||next.scheduledArrivalTimeZone||'',
-              arrivalTimeSource:next.arrivalTimeSource||next.source||'IndiGo next-flight schedule'
-            };
-            const nextIst=normalizeShipmentTimesToIst(rawNext);
-            const nextArrivalMs=istWallClockMs(nextIst.arrivalDate,nextIst.arrivalTime);
-            if(!Number.isFinite(nextArrivalMs)||nextArrivalMs<=Date.now())continue;
-
-            shipment.scheduledArrivalDate=rawNext.arrivalDate;
-            shipment.scheduledArrivalTime=rawNext.arrivalTime;
-            shipment.scheduledArrivalTimeZone=rawNext.arrivalTimeZone;
-            shipment.arrivalDate=rawNext.arrivalDate;
-            shipment.arrivalTime=rawNext.arrivalTime;
-            shipment.arrivalTimeZone=rawNext.arrivalTimeZone;
-            shipment.arrivalTimeSource=`${rawNext.arrivalTimeSource}; next occurrence after missed booked flight`;
-            shipment.arrivalEstimate=true;
-            shipment.arrivalVerifiedAbsent=false;
-            shipment.delayedToFlightDate=candidateDate;
-            break;
-          }
-        }
       }
     }
   }
@@ -2207,6 +1975,27 @@ async function handle(mawb,fallback={}){
   const verifiedStatus=shipment.status&&shipment.status!=='TRACKING';
   const directScreenshot=Boolean(directResult?.screenshotCaptured);
   const directOcr=Boolean(directResult?.screenshotOcrUsed);
+  if(indigoFastPath&&direct)shipment={...direct};
+  if(indigoFastPath&&Array.isArray(shipment.partShipments)&&shipment.partShipments.length){
+    const refreshedParts=shipment.partShipments;
+    // Count only physical portions of the master, not duplicate OFFLOADED
+    // history entries. 32/32 OFFLOADED is ONE full shipment, not PART LOAD.
+    const masterPiecesCount=Number(shipment.masterPieces||shipment.pieces||shipment.bags||0);
+    const identifiedParts=refreshedParts.filter(p=>Number(p.pieces||0)>0);
+    shipment.partLoad=masterPiecesCount>0
+      ? identifiedParts.some(p=>Number(p.pieces)>0&&Number(p.pieces)<masterPiecesCount)
+      : identifiedParts.length>1;
+    shipment.isPartLoad=shipment.partLoad;
+    // Prefer an identified full-load movement over a generic blank offload
+    // event, so the current full-load OFFLOADED / DEPARTED status survives.
+    const lastIdentifiedMovement=[...identifiedParts].sort((a,b)=>
+      String(a.offloadDate||a.flightDate||a.departureDate||'').localeCompare(
+      String(b.offloadDate||b.flightDate||b.departureDate||''))).at(-1);
+    if(!shipment.arrivalIsActual)shipment.status=shipment.partLoad?'PART LOAD':
+      (lastIdentifiedMovement?.status||refreshedParts[0]?.status||shipment.status);
+  }
+
+
   const screenshotCaptured=Boolean(browserResult?.screenshotBase64)||directScreenshot;
   const screenshotVerified=Boolean(browserResult?.screenshotBase64)||Boolean(directResult?.screenshotVerified);
   const screenshotOcrUsed=Boolean(ocrResult?.ok)||directOcr;

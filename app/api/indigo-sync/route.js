@@ -1,3 +1,4 @@
+import { clearable } from '../../../lib/indigoMovement.js';
 import { neon } from '@neondatabase/serverless';
 import { readSession } from '../../../lib/mayaviAuth.js';
 import { trackIndigo } from '../../../lib/indigo.js';
@@ -48,7 +49,7 @@ export async function POST(request){
     if(!readSession(request))return Response.json({ok:false,error:'Login required.'},{status:401});
     const sql=db();
     const rows=await sql`SELECT awb,data,updated_at,tracking_checked_at FROM mayavi_shipments
-      WHERE awb LIKE '312%' ORDER BY updated_at DESC LIMIT 40`;
+      WHERE awb LIKE '312%' AND data->>'customsCleared' IS DISTINCT FROM 'true' ORDER BY tracking_checked_at NULLS FIRST`;
     const now=Date.now();
     const due=rows.filter(row=>needsRefresh(row.data||{})&&now-lastAttemptMs(row)>=MIN_RETRY_MS)
       .sort((a,b)=>lastAttemptMs(a)-lastAttemptMs(b)).slice(0,MAX_PER_RUN);
@@ -86,6 +87,7 @@ export async function POST(request){
           const patch={...live,mawb:live.mawb||saved.mawb||`${row.awb.slice(0,3)}-${row.awb.slice(3)}`,
             lastChecked:new Date().toISOString(),trackingError:'',manualHint:''};
           for(const key of Object.keys(patch)){
+            if(clearable.has(key)&&patch[key]==='')continue;
             if(patch[key]===undefined||patch[key]===null||patch[key]==='')delete patch[key];
           }
           await sql`UPDATE mayavi_shipments

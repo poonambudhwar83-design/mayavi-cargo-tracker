@@ -54,7 +54,8 @@ const locked = Object.freeze({
   'lib/gulfAirParcels.js':'9f7818244210264ceca98d9470c58f1e93eeccaf',
   'lib/gulfAirTrackingMore.js':'1d8cce4ea1950017dd5792871a8e606a94755724',
   'lib/gulfAirTrackingOne.js':'ea8f7921d0332064ad32d53455273dd12ab5bcd2',
-  'lib/indigo.js':'129dba7439f33a4094a859971558d27c56800d33',
+  'lib/indigoMovement.js':'7ba9c500e1082ffee80aa701fada6964b8cefb70',
+  'lib/indigo.js':'0258a86ff50761267be5611e0e9d1d57d459d371',
   'lib/klm.js':'f54a2c5e9641da97849397864261e651d0d0da07',
   'lib/klmLive.js':'9bb53fdbb3b6b60d29532989587e2f11f105578f',
   'lib/klmProgress.js':'811417fb9c9f315ab7e55b4dfe93b50ce428306a',
@@ -123,10 +124,10 @@ const locked = Object.freeze({
   'scripts/checkSaudiaRcsExpected.mjs':'1fd81d6dc839bd7d4473be8a1988d6e710c68ad1',
   // IndiGo is now working on the live V2 deployment; freeze its official adapter,
   // part-load form extraction, sync API and sync component as of 2026-10-11.
-  // Owner explicitly approved temporary unlock of lib/indigo.js on 2026-12-05 for manifested flight arrival repair.
+  // IndiGo re-locked after manifest, landing and sync repair.
   'lib/indigoBrowser.js':'e6aa5c993e1c7c823adaf1675fd18ff797eddbc4',
   'app/api/indigo-india/route.js':'32c417b51012f84fa3531208373c19f07b3c8615',
-  'app/api/indigo-sync/route.js':'4fa1764ffbc77e9f3442750dac3fe7608ca3ca4f',
+  'app/api/indigo-sync/route.js':'18118dda5010a981a634b84ef7c4bae4a99a2afd',
   'app/IndigoAutoSync.js':'ee7f71f3fc5c99e8623cba734b1c259e4e6c0131',
   'lib/ethiopian.js':'66ab51f6cc04336758be8285a47f24441aa1508d',
   'lib/ethiopianReschedule.js':'2c23d4216256e0b0607105ac3236a4bdc935144c',
@@ -541,4 +542,4 @@ for(const fragment of ["if(mawb.startsWith('176-')) return trackEmirates(mawb);"
   }
 }
 if(changed)process.exit(1);
-console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Cathay (160), Emirates (176), IndiGo (312; adapter temporarily unlocked), Ethiopian (071), Thai AirAsia (900), Air France (057), and Air Arabia (514) locks remain active. Live tracking and refresh remain enabled.');
+console.log('Airline lock check passed: Saudia (065) live SAL, dated SV flight schedule, RCS planned arrival, -6h provisional Mail and physical parts are SOURCE-CODE SHA-LOCKED; shared Saudia dashboard, route and cron contracts protected. Kuwait (229), Cathay (160), Emirates (176), IndiGo (312; adapter and movement lookup locked), Ethiopian (071), Thai AirAsia (900), Air France (057), and Air Arabia (514) locks remain active. Live tracking and refresh remain enabled.');
