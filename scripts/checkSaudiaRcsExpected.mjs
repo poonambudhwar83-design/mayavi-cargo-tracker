@@ -54,7 +54,7 @@ try{
   assert.equal(projected.mailTime,''); // Real cargo mail deadline is still unconfirmed.
   assert.equal(saudiaRcsProvisionalMailTime(projected),
     new Date(Date.parse(future+'T09:45:00Z')-6*3600000).toISOString().slice(0,16).replace('T',' '));
-  assert.equal(saudiaRcsProvisionalMailTime({...projected,flightDate:'2026-12-20'}),'');
+  assert.equal(saudiaRcsProvisionalMailTime({...projected,flightDate:isoAfterDays(2)}),'');
   assert.equal(saudiaRcsProvisionalMailTime({...projected,sourceStatus:'DEP'}),'');
   assert.equal(saudiaRcsProvisionalMailTime({...projected,flightDestination:'RUH'}),'');
   assert.equal(saudiaRcsProvisionalMailTime({...projected,_saudiaPendingVirtual:true}),'');
