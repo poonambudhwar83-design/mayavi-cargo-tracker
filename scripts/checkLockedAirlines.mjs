@@ -54,7 +54,7 @@ const locked = Object.freeze({
   'lib/gulfAirParcels.js':'9f7818244210264ceca98d9470c58f1e93eeccaf',
   'lib/gulfAirTrackingMore.js':'1d8cce4ea1950017dd5792871a8e606a94755724',
   'lib/gulfAirTrackingOne.js':'ea8f7921d0332064ad32d53455273dd12ab5bcd2',
-  'lib/indigoMovement.js':'7ba9c500e1082ffee80aa701fada6964b8cefb70',
+  'lib/indigoMovement.js':'4544e4e414499937c29ddd265360a1175f9bf22c',
   'lib/indigo.js':'0258a86ff50761267be5611e0e9d1d57d459d371',
   'lib/klm.js':'f54a2c5e9641da97849397864261e651d0d0da07',
   'lib/klmLive.js':'9bb53fdbb3b6b60d29532989587e2f11f105578f',

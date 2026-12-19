@@ -30,3 +30,11 @@ test('only full destination receipt completes master',()=>{
  assert.equal(parse(dep+event('DEL','RCF','20/12/2026 08:00')).status,'ARRIVED');
  assert.equal(parse(event('SHJ','Not departed','19/12/2026 15:00')).status,'MANIFESTED');
 });
+import {flightStats} from '../lib/indigoMovement.js';
+test('FlightStats revised ETA overrides scheduled clock without indicating departure',()=>{
+ const html='Flight Status 6E 9286 IndiGo SHJ Sharjah DEL Delhi Scheduled Delayed Flight Departure Times 20-Dec-2026 Scheduled 00:40 Estimated 03:40 Flight Arrival Times 20-Dec-2026 Scheduled 05:50 IST Estimated 08:30 IST';
+ assert.equal(flightStats(html,input).arrivalTime,'08:30');
+ assert.equal(flightStats(html,input).arrivalIsActual,false);
+ assert.equal(flightStats(html,{...input,origin:'DXB'}),undefined);
+ assert.equal(flightStats(html,{...input,date:'2026-12-21'}),undefined);
+});
