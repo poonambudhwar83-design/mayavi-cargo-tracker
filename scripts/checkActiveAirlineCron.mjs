@@ -79,3 +79,10 @@ assert.deepEqual(safeAirlineMovementPatch({...existing,pieces:'10',weight:'250'}
 assert.equal(safeAirlineMovementPatch(existing,{...atlas,mawb:'369-87654321'}),null);
 assert.equal(safeAirlineMovementPatch(existing,{...atlas,pieces:'0',weight:'-2'}),null);
 assert.deepEqual(safeAirlineMovementPatch(existing,{...atlas,status:'TRACKING',weight:''}),{pieces:'10',bags:'10'});
+const route={mawb:atlas.mawb,status:'TRACKING',origin:'HKG',destination:'DEL'};
+assert.deepEqual(safeAirlineMovementPatch(existing,route),{origin:'HKG',destination:'DEL'});
+assert.deepEqual(safeAirlineMovementPatch({...existing,origin:'BKK'},route),{destination:'DEL'});
+assert.deepEqual(safeAirlineMovementPatch({...existing,destination:'BOM'},route),{origin:'HKG'});
+assert.equal(safeAirlineMovementPatch(existing,{...route,origin:'--',destination:'DEL1'}),null);
+assert.equal(safeAirlineMovementPatch(existing,{...route,mawb:'369-87654321'}),null);
+assert.equal(safeAirlineMovementPatch({...existing,...route},route),null);
