@@ -71,8 +71,8 @@ async function refreshOne(sql,row,origin,internalKey,timeoutMs){
       patch.trackingError='';
     }
   }
-  if(awb.startsWith('057')){
-    // Compare the full row version before applying an AF fallback derived
+  if(awb.startsWith('057')||awb.startsWith('369')){
+    // Compare the full row version before applying an AF or Atlas fallback derived
     // from that snapshot. An operator edit or concurrent refresh wins.
     const saved=verified&&result.serverSaved!==true?await sql`UPDATE mayavi_shipments
       SET data=data||${JSON.stringify(patch)}::jsonb,version=version+1,updated_at=now(),tracking_checked_at=now()
@@ -81,7 +81,7 @@ async function refreshOne(sql,row,origin,internalKey,timeoutMs){
       const applied=verified&&result.serverSaved===true;
       const attempt={backendAutoRefresh:true,backendCronAttemptAt:checkedAt,
         backendCronSucceeded:applied,
-        backendCronError:applied?'':(verified?'Air France shipment changed before fallback save':patch.backendCronError)};
+        backendCronError:applied?'':(verified?(awb.startsWith('369')?'Atlas Air':'Air France')+' shipment changed before fallback save':patch.backendCronError)};
       if(applied)attempt.backendCronVerifiedAt=checkedAt;
       await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(attempt)}::jsonb,
         version=version+1,updated_at=now()

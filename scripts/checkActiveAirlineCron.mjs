@@ -70,3 +70,12 @@ assert.equal(stale.arrivalTime,undefined);
 assert.equal(safeAirlineMovementPatch({}, {status:'TRACKING'}),null);
 assert.deepEqual(activeAirlineCandidates([],now),[]);
 console.log('Active-only server airline cron: GF excluded, bounded fairness, cooldown, split loads, and operator protection passed.');
+
+const atlas={mawb:'369-12345678',status:'IN TRANSIT',pieces:'10',bags:'10',weight:'260.5'};
+const existing={mawb:atlas.mawb,status:'ARRIVED',arrivalIsActual:true};
+assert.deepEqual(safeAirlineMovementPatch(existing,atlas),{pieces:'10',bags:'10',weight:'260.5'});
+assert.equal(safeAirlineMovementPatch({...existing,bags:'4/10',weight:'91'},atlas),null);
+assert.deepEqual(safeAirlineMovementPatch({...existing,pieces:'10',weight:'250'},atlas),{bags:'10'});
+assert.equal(safeAirlineMovementPatch(existing,{...atlas,mawb:'369-87654321'}),null);
+assert.equal(safeAirlineMovementPatch(existing,{...atlas,pieces:'0',weight:'-2'}),null);
+assert.deepEqual(safeAirlineMovementPatch(existing,{...atlas,status:'TRACKING',weight:''}),{pieces:'10',bags:'10'});
