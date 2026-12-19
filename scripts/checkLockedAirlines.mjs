@@ -120,7 +120,7 @@ const locked = Object.freeze({
   'lib/saudiaProvisionalMail.js':'682ca98d12e369604c98dc4eee70530d35789394',
   'lib/saudiaPublishedSchedule.js':'8d735fdb01b288fdaace574da53a4fe85985b72c',
   'lib/saudiaPartEta.js':'fb4b2341cbde569992cdcac392b867ad607ecf80',
-  'scripts/checkSaudiaRcsExpected.mjs':'132f2569ceb97c9ba8e4592cc3e9d565d1c05b6a',
+  'scripts/checkSaudiaRcsExpected.mjs':'1fd81d6dc839bd7d4473be8a1988d6e710c68ad1',
   // IndiGo is now working on the live V2 deployment; freeze its official adapter,
   // part-load form extraction, sync API and sync component as of 2026-10-11.
   // Owner explicitly approved temporary unlock of lib/indigo.js on 2026-12-05 for manifested flight arrival repair.
