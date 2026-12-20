@@ -613,16 +613,20 @@ function saudiaDisplayPriority(row={}){
 function sortForDashboard(list=[],activeTab='IMPORT'){
   if(isExportLikeType(activeTab))return [...list].sort((a,b)=>{const ah=handoverSortTime(a),bh=handoverSortTime(b);if(ah!==bh)return ah-bh;return (Date.parse(b.lastChecked||b._dbUpdatedAt||0)||0)-(Date.parse(a.lastChecked||a._dbUpdatedAt||0)||0)});
   return [...list].sort((a,b)=>{
-    // FIRST: the arrival date/time shown in the table (IST). Status, carrier,
-    // and Mail YES/NO must not displace an earlier arriving flight.
+    // Use the displayed IST Mail deadline, including a verified provisional
+    // RCS flight schedule, on the same arrival timeline (+6h). For rows with
+    // no actionable mail deadline, retain their existing arrival ordering.
+    // This is display-only: it must not set confirmed cargo arrival or alerts.
     const at=arrivalSortTime(a),bt=arrivalSortTime(b);
-    if(at!==bt)return at-bt;
+    const am=mailSortTime(a),bm=mailSortTime(b);
+    const ak=Number.isFinite(am)?am+6*60*60*1000:at;
+    const bk=Number.isFinite(bm)?bm+6*60*60*1000:bt;
+    if(ak!==bk)return ak-bk;
     // For the same arrival time, Saudia departed/fow priority is retained.
     if(digits(a.mawb).startsWith('065')&&digits(b.mawb).startsWith('065')){
       const rank=saudiaDisplayPriority(a)-saudiaDisplayPriority(b);
       if(rank)return rank;
     }
-    const am=mailSortTime(a),bm=mailSortTime(b);
     if(am!==bm)return am-bm;
     const p=priorityValue(a)-priorityValue(b);
     if(p)return p;
