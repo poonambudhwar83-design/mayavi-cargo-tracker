@@ -26,7 +26,7 @@ import HaryanaAdminDashboard from './HaryanaAdminDashboard.js';
 
 const FALLBACK_USERS=[
   {username:'admin',displayName:'Admin',role:'admin',passwordSet:false},
-  {username:'naman',displayName:'Naman',role:'employee',passwordSet:false},
+  {username:'ashok',displayName:'Ashok',role:'employee',branchScope:'STOCKS',passwordSet:true},
   {username:'renu',displayName:'Renu',role:'employee',passwordSet:false},
   {username:'sumit',displayName:'Sumit',role:'employee',passwordSet:false},
   {username:'mandeep',displayName:'Mandeep',role:'employee',passwordSet:false},
@@ -102,6 +102,7 @@ export default function UnifiedDashboard(){
           // An explicit new login still clears any previous user's local cache.
           setSession(data.session);
           if(data.session.role==='haryana_admin')setSelectedDashboard('HARYANA');
+          else if(data.session.branchScope==='STOCKS')setSelectedDashboard('STOCKS');
           else if(data.session.branchScope==='STUDY_NOTES')setSelectedDashboard('NOTES');
           else if(data.session.branchScope==='ACCOUNTS')setSelectedDashboard('ACCOUNT');
           else if(data.session.branchScope==='LIBRARY')setSelectedDashboard('LIBRARY_SEATS');
@@ -144,7 +145,7 @@ export default function UnifiedDashboard(){
       const res=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username,password})});
       const data=await res.json();
       if(!data.ok)throw new Error(data.error||'Login failed.');
-      clearStaleShipmentBackup();setSession(data.session);setSelectedDashboard(data.session.role==='haryana_admin'?'HARYANA':data.session.branchScope==='STUDY_NOTES'?'NOTES':data.session.branchScope==='ACCOUNTS'?'ACCOUNT':data.session.branchScope==='LIBRARY'?'LIBRARY_SEATS':data.session.branchScope?'BRANCH_LOADS':'AIR_CARGO');setPassword('');setShowPassword(false);
+      clearStaleShipmentBackup();setSession(data.session);setSelectedDashboard(data.session.role==='haryana_admin'?'HARYANA':data.session.branchScope==='STOCKS'?'STOCKS':data.session.branchScope==='STUDY_NOTES'?'NOTES':data.session.branchScope==='ACCOUNTS'?'ACCOUNT':data.session.branchScope==='LIBRARY'?'LIBRARY_SEATS':data.session.branchScope?'BRANCH_LOADS':'AIR_CARGO');setPassword('');setShowPassword(false);
       await loadUsers().catch(()=>{});
     }catch(e){setNote(e.message||'Login failed.')}finally{setBusy(false)}
   }
@@ -220,7 +221,10 @@ export default function UnifiedDashboard(){
   // Keep the view switch separate from the account-bar JSX. Each branch
   // employee gets only its own dedicated page; Admin can switch back freely.
   const branchSelected=Boolean(branchLogin||(session?.role==='admin'&&selectedDashboard==='BRANCH_LOADS'));
-  const dashboardView=libraryLogin
+  const stocksLogin=session?.branchScope==='STOCKS';
+  const dashboardView=stocksLogin
+    ?<StocksDashboard restricted/>
+    :libraryLogin
     ?<LibraryDashboard initialTab="seats"/>
     :notesLogin
     ?<StudyNotesDashboard readOnly/>
@@ -283,8 +287,8 @@ export default function UnifiedDashboard(){
       <span style={{color:'#2d5686',fontWeight:700,fontSize:12}}>Import Customer-wise • Import Goods-wise • Export Client-wise</span>
     </div>}
     <div className={cargoView ? "cargoAccountBar" : undefined} style={topAccountBar}>
-      {!branchLogin&&!haryanaLogin&&!accountsLogin&&!notesLogin&&!libraryLogin&&<SaudiaAssist/>}
-      {!branchLogin&&!haryanaLogin&&!accountsLogin&&!notesLogin&&!libraryLogin&&selectedDashboard!=='AIR_CARGO'&&<button style={{...topAccountButton,background:'#dbeafe',color:'#17419b'}} onClick={()=>setSelectedDashboard('AIR_CARGO')}>← BACK TO AIR CARGO</button>}
+      {!branchLogin&&!haryanaLogin&&!accountsLogin&&!notesLogin&&!libraryLogin&&!stocksLogin&&<SaudiaAssist/>}
+      {!branchLogin&&!haryanaLogin&&!accountsLogin&&!notesLogin&&!libraryLogin&&!stocksLogin&&selectedDashboard!=='AIR_CARGO'&&<button style={{...topAccountButton,background:'#dbeafe',color:'#17419b'}} onClick={()=>setSelectedDashboard('AIR_CARGO')}>← BACK TO AIR CARGO</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('MONTHLY')} style={{...topAccountButton,background:selectedDashboard==='MONTHLY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY RECORDS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT PROFIT SHEET</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_ALLOCATION')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_ALLOCATION'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT CUSTOMER P&L</button>}
@@ -306,7 +310,7 @@ export default function UnifiedDashboard(){
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('JEPO_TRACKING')} style={{...topAccountButton,background:selectedDashboard==='JEPO_TRACKING'?'#dbeafe':'#fff',color:'#17419b'}}>JEPO TRACKING</button>}
       {session.role==='admin'&&<button onClick={()=>{setManageOpen(true);setManageNote('')}} style={topAccountButton}>MANAGE USER PASSWORDS</button>}
       <button onClick={()=>{setChangeOpen(true);setChangeNote('')}} style={topAccountButton}>CHANGE MY PASSWORD</button>
-      {(branchLogin||haryanaLogin||accountsLogin||notesLogin||libraryLogin||selectedDashboard!=='AIR_CARGO')&&<button style={topAccountButton} onClick={logout}>LOGOUT</button>}
+      {(branchLogin||haryanaLogin||accountsLogin||notesLogin||libraryLogin||stocksLogin||selectedDashboard!=='AIR_CARGO')&&<button style={topAccountButton} onClick={logout}>LOGOUT</button>}
     </div>
     {dashboardView}
 

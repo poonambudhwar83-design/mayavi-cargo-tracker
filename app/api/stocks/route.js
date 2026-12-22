@@ -372,11 +372,16 @@ const query=new URL(request.url).searchParams,cron=query.get('sunilCron')==='1',
 if(cron||query.get('sunil')==='1'||query.get('sunilStatus')==='1')return json({ok:false,error:'Sunil strategy retired; no new scans or entries.'},410);
 if(regularCron&&(cron||!process.env.CRON_SECRET||request.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET||!activeStockMarkets.includes(query.get('symbol'))||[...query.keys()].some(k=>!['regularCron','symbol','paperUser','scan'].includes(k))))return json({ok:false,error:'Unauthorized'},401);
 if(cron&&(!process.env.CRON_SECRET||request.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET||query.get('sunil')!=='1'||query.get('symbol')!=='BANKNIFTY'||query.has('strikeSide')))return json({ok:false,error:'Unauthorized'},401);
-const session=cron||regularCron?null:readSession(request);if(!cron&&!regularCron&&session?.role!=='admin')return json({ok:false,error:'Admin access required.'},403);
+const session=cron||regularCron?null:readSession(request);
+const stocksOnly=session?.role==='employee'&&session.username==='ashok'&&session.branchScope==='STOCKS';
+if(stocksOnly&&(!activeStockMarkets.includes(query.get('symbol')||'NIFTY')||
+  [...query.keys()].some(k=>!['symbol','expiry','watch','scan','paperReport','strikeSide'].includes(k))))
+  return json({ok:false,error:'Stocks access only.'},403);
+if(!cron&&!regularCron&&!stocksOnly&&session?.role!=='admin')return json({ok:false,error:'Admin access required.'},403);
 const url=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED;
 if(!url)return json({ok:false,error:'Authentication unavailable.'},503);
-const sql=neon(url);if(regularCron){const [u]=await sql`SELECT u.username FROM mayavi_users u JOIN mayavi_stocks_auto_enrollment e ON e.username=lower(u.username) WHERE lower(u.username)=${query.get('paperUser')||''} AND u.role='admin' AND u.is_active=true LIMIT 1`;if(!u)return json({ok:false,error:'Paper scanner not enrolled'},403);}else if(!cron){const [u]=await sql`SELECT role,session_version,is_active FROM mayavi_users WHERE lower(username)=${session.username} LIMIT 1`;
-if(!u?.is_active||u.role!=='admin'||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
+const sql=neon(url);if(regularCron){const [u]=await sql`SELECT u.username FROM mayavi_users u JOIN mayavi_stocks_auto_enrollment e ON e.username=lower(u.username) WHERE lower(u.username)=${query.get('paperUser')||''} AND u.role='admin' AND u.is_active=true LIMIT 1`;if(!u)return json({ok:false,error:'Paper scanner not enrolled'},403);}else if(!cron){const [u]=await sql`SELECT role,branch_scope,session_version,is_active FROM mayavi_users WHERE lower(username)=${session.username} LIMIT 1`;
+if(!u?.is_active||(stocksOnly?(u.role!=='employee'||u.branch_scope!=='STOCKS'):u.role!=='admin')||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
 const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported instrument.'},400);
 const today=day(),now=Date.now(),year=Number(today.slice(0,4));
 if(q.has('researchBacktest')||q.has('researchExpiryYear')){
