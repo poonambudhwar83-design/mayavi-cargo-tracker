@@ -295,6 +295,17 @@ export async function POST(request){
             'duplicateCount',COALESCE((mayavi_shipments.data->>'duplicateCount')::integer,0),
             'duplicateAlertAt',COALESCE(mayavi_shipments.data->>'duplicateAlertAt','')
           )) || CASE
+            WHEN LEFT(EXCLUDED.awb,3)='514' AND mayavi_shipments.data->>'arrivalIsActual'='true'
+              AND (EXCLUDED.data->>'arrivalIsActual' IS DISTINCT FROM 'true'
+                OR COALESCE(EXCLUDED.data->>'arrivalDate','')=''
+                OR COALESCE(EXCLUDED.data->>'arrivalTime','')=''
+                OR COALESCE(EXCLUDED.data->>'airArabiaLiveVerifiedAt','') < COALESCE(mayavi_shipments.data->>'airArabiaLiveVerifiedAt',''))
+            THEN (SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb)
+              FROM jsonb_each(mayavi_shipments.data)
+              WHERE key=ANY(ARRAY['arrivalDate','arrivalTime','arrivalIsActual','arrivalTimeZone','arrivalEstimate',
+                'arrivalVerifiedAbsent','arrivalTimeSource','mailTime','flightNo','destination','status','sourceStatus',
+                'bags','pieces','weight','masterPieces','masterWeight','arrivedPieces','arrivedWeight','remainingPieces',
+                'remainingWeight','partLoad','isPartLoad','airArabiaLiveVerifiedAt','source']))
             WHEN LEFT(EXCLUDED.awb,3)='057'
               AND COALESCE(mayavi_shipments.data->>'airFranceLiveVerifiedAt','')<>''
               AND COALESCE(EXCLUDED.data->>'airFranceLiveVerifiedAt','')<=COALESCE(mayavi_shipments.data->>'airFranceLiveVerifiedAt','')

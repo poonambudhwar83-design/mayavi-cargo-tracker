@@ -18,6 +18,7 @@ import { preserveCathayFlight } from '../lib/cathayPreserve.js';
 const locked = Object.freeze({
   // Owner-approved all-carrier source freeze 2026-12-13; live refresh remains enabled.
   'lib/airArabia.js':'fcc0a9ae56f21fbe8eff4b953d92ec29171760b0',
+  'lib/airArabiaActivity.js':'fafef2da44d58a607993543f411e45f7056fdb33',
   'lib/airFranceCargoService.js':'8701ac7fef824fc7049a86c52926e1bdc7ed772a',
   'lib/airFranceFlightDate.js':'47176191ffbfd5c2d674a7bb837179b7d6fe2177',
   'lib/airFranceParcels.js':'325ac48cf426c27c4fd766340c6f807cdc944e0f',
@@ -514,19 +515,19 @@ for(const [label,fragment] of [
   ],
   [
     "G9 live request",
-    "const live=await trackAirArabiaGuest(mawb);"
+    "const live=official?{ok:true,shipment:official}:officialOnly?null:await trackAirArabiaGuest(mawb);"
   ],
   [
     "G9 AWB verification",
     "if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.airArabiaLiveVerifiedAt&&concrete(live.shipment)){"
   ],
   [
-    "G9 database eligibility",
-    "mawb.startsWith('514-')))return{saved:false,skipped:true};"
+    "G9 database preservation",
+    "shipment=preserveAirArabiaArrival(current.data,fresh);"
   ],
   [
     "G9 verified response",
-    "provider:'Air Arabia Cargo - Tracking One live carrier data',shipment,serverSaved,liveTracking:true"
+    "provider:shipment.source,shipment,serverSaved,liveTracking:true"
   ]
 ]){
   if(!sharedRoute.includes(fragment)){

@@ -1,3 +1,4 @@
+import {officialAirArabiaArrival,preserveAirArabiaArrival} from '../../../lib/airArabiaActivity.js';
 import { clearable as indigoClearable } from '../../../lib/indigoMovement.js';
 import { validMovement, withMovementTimes } from '../../../lib/qatarAirIndiaMovement.js';
 import { carrierBrowserQueue } from '../../../lib/carrierBrowserQueue.js';
@@ -727,7 +728,7 @@ async function browserOfficial(mawb){
   return mawb.startsWith('065-')?trackSaudiaDirect(mawb):trackWithBrowser(mawb);
 }
 
-async function handle(mawb,fallback={}){
+async function handle(mawb,fallback={},officialOnly=false){
   const airline=airlineForMawb(mawb);
   if(!airline)return Response.json({ok:false,error:`Airline prefix ${mawb.slice(0,3)} is not mapped yet.`},{status:422});
 
@@ -982,17 +983,35 @@ async function handle(mawb,fallback={}){
   // G9: same public AWB-matched live JSON flow verified for AF.
   // Use the existing official details adapter only if the guest source fails.
   if(mawb.startsWith('514-')){
-    const live=await trackAirArabiaGuest(mawb);
+    const official=await officialAirArabiaArrival(mawb).catch(error=>{
+      console.warn('air_arabia_history_unavailable',mawb,error.message);
+      return null;
+    });
+    const live=official?{ok:true,shipment:official}:officialOnly?null:await trackAirArabiaGuest(mawb);
     if(live?.ok&&live.shipment?.mawb===mawb&&live.shipment.airArabiaLiveVerifiedAt&&concrete(live.shipment)){
-      const shipment=normalizeShipmentTimesToIst(live.shipment);
-      let serverSaved=false;
-      try{serverSaved=(await persistAirIndiaVirginResult(mawb,shipment)).saved===true;}
-      catch(e){console.warn('air_arabia_db_save_failed',mawb,String(e?.message||e));}
-      console.log('air_arabia_live_verified',mawb,shipment.status,shipment.pieces||'',shipment.weight||'',shipment.flightNo||'','saved',serverSaved);
-      return Response.json({ok:true,version:VERSION,provider:'Air Arabia Cargo - Tracking One live carrier data',shipment,serverSaved,liveTracking:true,
-        screenshotCaptured:false,screenshotVerified:false,screenshotOcrUsed:false,verification:{officialPage:shipment.officialTracker,liveVerified:true},debug:{mode:'tracking-one-live',...live.debug}});
+      const fresh=normalizeShipmentTimesToIst(live.shipment);
+      let shipment=preserveAirArabiaArrival({},fresh),serverSaved=false;
+      const url=trackingDbUrl();
+      if(url){
+        const sql=neon(url),awb=mawb.replace('-','');
+        // Retry against the latest version so a slow ETA cannot replace a concurrent ARR.
+        for(let attempt=0;attempt<3;attempt++){
+          const [current]=await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb}`;
+          if(!current)break;
+          shipment=preserveAirArabiaArrival(current.data,fresh);
+          const patch=Object.fromEntries(Object.entries(shipment).filter(([,v])=>v!=null&&v!==''));
+          Object.assign(patch,{lastChecked:new Date().toISOString(),trackingError:'',manualHint:''});
+          const saved=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(patch)}::jsonb,
+            version=version+1,updated_at=now(),tracking_checked_at=now()
+            WHERE awb=${awb} AND version=${current.version} RETURNING awb`;
+          if(saved.length){serverSaved=true;break;}
+          if(attempt===2)return Response.json({ok:false,trackingError:'Concurrent Air Arabia update. Retry refresh.'},{status:409});
+        }
+      }
+      return Response.json({ok:true,version:VERSION,provider:shipment.source,shipment,serverSaved,liveTracking:true,
+        verification:{officialPage:shipment.officialTracker,liveVerified:true},debug:{mode:official?'air-arabia-history':'tracking-one-live'}});
     }
-    console.warn('air_arabia_guest_failed',mawb,live?.reason||'NO_VERIFIED_AWB',JSON.stringify(live?.debug||{}));
+    return Response.json({ok:false,mawb,trackingError:live?.reason||'No verified Air Arabia destination ARR'},{status:503});
   }
 
   const airArabiaOfficialOnly=mawb.startsWith('514-');
@@ -2059,10 +2078,10 @@ export async function POST(request){
 
 export async function GET(request){
   const q=new URL(request.url).searchParams.get('mawb');
-  if(!q)return Response.json({ok:true,version:VERSION,mode:'Every MAWB → official airline page → automatic extraction → shared tracker save',apiProvider:'TrackingMore Air Cargo',apiConfigured:Boolean(process.env.TRACKINGMORE_API_KEY),dedicatedAdapters:['141 flydubai Mercator SkyChain','020 Lufthansa','074 KLM AFKLM Track & Trace','057 Air France AFKLM Track & Trace','065 Saudia deep direct track-shipment','098 Air India Cargo Portal','125 British Airways / IAG Cargo','157 Qatar dedicated official browser','160 Cathay fast terminal','176 Emirates eSkyCargo live page','217 THAI Cargo CHORUS public tracking','229 Kuwait Airways Cargo details table','072 Gulf Air TrackingMore AWB tracking','232 Malaysia Airlines MASkargo','235 Turkish Cargo official tracking','312 IndiGo SmartKargo form','369 Atlas Air official Track & Trace','807 AirAsia Cargo SmartKargo','900 Thai AirAsia Cargo SmartKargo','514 Air Arabia Cargo details-screen screenshot','738 Vietnam Airlines CHAMP Track & Trace','910 Oman Air Cargo dedicated official tracker','932 Virgin Atlantic Track Cargo'],automaticBrowserCapture:true,automaticScreenshotVerification:true,screenshotOcrFallback:true,bookingDateOcr:true,bookingDateEventBackfill:true,carrierCount:CONFIGURED_PREFIXES.length,configuredPrefixes:CONFIGURED_PREFIXES});
+  if(!q)return Response.json({ok:true,version:VERSION,mode:'Every MAWB → official airline page → automatic extraction → shared tracker save',apiProvider:'TrackingMore Air Cargo',apiConfigured:Boolean(process.env.TRACKINGMORE_API_KEY),dedicatedAdapters:['141 flydubai Mercator SkyChain','020 Lufthansa','074 KLM AFKLM Track & Trace','057 Air France AFKLM Track & Trace','065 Saudia deep direct track-shipment','098 Air India Cargo Portal','125 British Airways / IAG Cargo','157 Qatar dedicated official browser','160 Cathay fast terminal','176 Emirates eSkyCargo live page','217 THAI Cargo CHORUS public tracking','229 Kuwait Airways Cargo details table','072 Gulf Air TrackingMore AWB tracking','232 Malaysia Airlines MASkargo','235 Turkish Cargo official tracking','312 IndiGo SmartKargo form','369 Atlas Air official Track & Trace','807 AirAsia Cargo SmartKargo','900 Thai AirAsia Cargo SmartKargo','514 Air Arabia official destination ARR history','738 Vietnam Airlines CHAMP Track & Trace','910 Oman Air Cargo dedicated official tracker','932 Virgin Atlantic Track Cargo'],automaticBrowserCapture:true,automaticScreenshotVerification:true,screenshotOcrFallback:true,bookingDateOcr:true,bookingDateEventBackfill:true,carrierCount:CONFIGURED_PREFIXES.length,configuredPrefixes:CONFIGURED_PREFIXES});
   const mawb=normalizeMawb(q);if(!mawb)return Response.json({ok:false,error:'Enter a valid 11-digit MAWB.'},{status:400});
   if(await privateTrackingBlocked(request,mawb))return Response.json({ok:false,error:'Admin authorization required for this private master.'},{status:403});
   if(mawb.startsWith('125-')&&new URL(request.url).searchParams.get('baWeightOnly')==='true')return britishWeightOnly(mawb);
   return handle(mawb,{cxFastRefresh:mawb.startsWith('160-')&&
-    new URL(request.url).searchParams.get('cxFast')==='true'});
+    new URL(request.url).searchParams.get('cxFast')==='true'},new URL(request.url).searchParams.get('officialOnly')==='true');
 }
