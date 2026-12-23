@@ -84,6 +84,7 @@
     }
   },
   "crons": [
+    {"path": "/api/stocks-nifty", "schedule": "*/5 10-11 * * 1-5"},
     {
       "path": "/api/cron/refresh",
       "schedule": "0 */2 * * *"
