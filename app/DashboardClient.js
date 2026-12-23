@@ -19,7 +19,7 @@ import { resolveSaudiaArrivedMasterFlight } from '../lib/saudiaArrivedMasterFlig
 import { matchSaudiaRcfParts } from '../lib/saudiaRcfParts.js';
 import { preserveCathayFlight } from '../lib/cathayPreserve.js';
 import { guardCathayFinalArrival } from '../lib/cathayFinalArrival.js';
-import { guardSaudiaConnectingFlightWithoutSal, enforceSaudiaArrivalEvidence } from '../lib/saudiaTransitGuard.js';
+import { guardSaudiaConnectingFlightWithoutSal, saudiaOffloadActive, enforceSaudiaArrivalEvidence } from '../lib/saudiaTransitGuard.js';
 
 const KEY='mayavi_v3_shipments';
 const TAB_KEY='mayavi_dashboard_active_tab';
@@ -1224,7 +1224,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
       },8000);
     }
   }}
-  async function refreshByMawb(value,{silent=false}={}){const index=rowsRef.current.findIndex(x=>normalize(x.mawb)===normalize(value)),row=rowsRef.current[index];if(!row)return;if(!silent)setNote(`Refreshing ${row.mawb}…`);let next;try{const s=await track(row.mawb,row);let live={...s};const saudiaDis=normalize(row.mawb).startsWith('065-')&&(s.disAfterFow===true||/\b(?:DIS|DUS)\b|offloaded|not loaded/i.test(String(s.sourceStatus||'')+' '+String(s.discrepancy||'')+' '+String(s.remarks||'')));/* Removed temporary Saudia ETA protection lock: live SAL evidence is authoritative. */if(saudiaDis){live={...s,flightNo:'',flightDate:'',arrivalDate:Number(s.arrivedPieces||0)>0?(s.arrivalDate||''):'',arrivalTime:Number(s.arrivedPieces||0)>0?(s.arrivalTime||''):'',arrivalIsActual:false,saudiaExpectedArrivalLocked:false,expectedDateOverrideSource:'',remarks:s.remarks||'Offloaded / not loaded to flight'};}if(Array.isArray(live.partShipments)){
+  async function refreshByMawb(value,{silent=false}={}){const index=rowsRef.current.findIndex(x=>normalize(x.mawb)===normalize(value)),row=rowsRef.current[index];if(!row)return;if(!silent)setNote(`Refreshing ${row.mawb}…`);let next;try{const s=await track(row.mawb,row);let live={...s};const saudiaDis=normalize(row.mawb).startsWith('065-')&&saudiaOffloadActive(s);/* Removed temporary Saudia ETA protection lock: live SAL evidence is authoritative. */if(saudiaDis){live={...s,flightNo:'',flightDate:'',arrivalDate:Number(s.arrivedPieces||0)>0?(s.arrivalDate||''):'',arrivalTime:Number(s.arrivedPieces||0)>0?(s.arrivalTime||''):'',arrivalIsActual:false,saudiaExpectedArrivalLocked:false,expectedDateOverrideSource:'',remarks:s.remarks||'Offloaded / not loaded to flight'};}if(Array.isArray(live.partShipments)){
   live.partShipments=mergePartMail(live.partShipments,row.partShipments||[]);
   if(['065','098','176','312','229','072'].some(prefix=>digits(row.mawb).startsWith(prefix))&&live.partShipments.length>=1){
     live.partShipments=mergePartCustoms(live.partShipments,row.partShipments||[]);
