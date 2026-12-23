@@ -40,3 +40,7 @@ test('points, percent, inclusive boundaries, threshold and ten-session totals',(
   rows[9]=analyze({open:200,high:280,low:140,close:200});
   assert.deepEqual(Object.values(summary(rows)),[1,1,8,710,-600,131,140,5]);
 });
+test('average retains the third decimal for display rounding',()=>{
+  const days=Array.from({length:10},(_,i)=>analyze({open:100,high:i?550:569.15,low:100,close:100}));
+  assert.equal(summary(days)['Average Daily Volatility'],451.915);
+});
