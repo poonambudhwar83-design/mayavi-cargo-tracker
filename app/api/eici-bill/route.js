@@ -9,7 +9,8 @@ export async function POST(request){
     const file=(await request.formData()).get('bill');
     if(!file?.name?.toLowerCase().endsWith('.pdf')||file.size>4000000)return reply({error:'Select a PDF up to 4 MB.'},400);
     return reply(await readBill(await file.arrayBuffer()),200);
-  }catch{
+  }catch(error){
+    if(error.message==='EICI invoice or weight mismatch')return reply({error:'Check invoice number, rates, tax and annexure weight. No charges were saved.'},400);
     return reply({error:'Use an unlocked, text-based PDF of up to 60 pages or enter EICI manually.'},400);
   }
 }

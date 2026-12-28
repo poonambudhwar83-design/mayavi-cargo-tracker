@@ -154,7 +154,7 @@ function BillUpload({clients,busy,save}){
       const counts=new Map();
       for(const r of data.rows)counts.set(r.awb,(counts.get(r.awb)||0)+1);
       setRows(data.rows.map(r=>({...r,duplicate:counts.get(r.awb)>1})));
-      setNote(file.name+' · '+data.rows.length+' matches in PDF. '+(data.reviewPages.length?'Check pages with no readable MAWB: '+data.reviewPages.join(', ')+'. ':'')+'Scanned pages require manual review.');
+      setNote(file.name+' · '+(data.summary||'')+' '+data.rows.length+' matches in PDF. '+(data.reviewPages.length?'Check pages with no readable MAWB: '+data.reviewPages.join(', ')+'. ':'')+'Scanned pages require manual review.');
     }catch(err){setNote(err.message);}
     finally{setReading(false);}
   }
