@@ -2,22 +2,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import DashboardClient from './DashboardClient.js';
 import MonthlyDashboard from './MonthlyDashboard.js';
-import SpeedPostDashboard from './SpeedPostDashboard.js';
-import AdminNotesDashboard from './AdminNotesDashboard.js';
-import StudyNotesDashboard from './StudyNotesDashboard.js';
 import SaudiaAssist from './SaudiaAssist.js';
 import ImportFinanceSection from './ImportFinanceSection.js';
 import ImportCustomerAllocation from './ImportCustomerAllocation.js';
-import PersonalAccountsDashboard from './PersonalAccountsDashboard.js';
 import PersonalDailyExpensesDashboard from './PersonalDailyExpensesDashboard.js';
 import StocksDashboard from './StocksWithActualLedger.js';
-import CommodityDashboard from './CommodityDashboard.js';
-import SalaryDashboard from './SalaryDashboard.js';
-import EmployeeAttendanceDashboard from './EmployeeAttendanceDashboard.js';
 import LibraryDashboard from './LibraryDashboard.js';
-import MonthlyExpensesDashboard from './MonthlyExpensesDashboard.js';
 import CountryLoadAnalysisDashboard from './CountryLoadAnalysisDashboard.js';
-import AuditDataAnalysisDashboard from './AuditDataAnalysisDashboard.js';
 import AccountDashboard from './AccountDashboard.js';
 import ExportFinanceSection from './ExportFinanceSection.js';
 import BranchLoadsDashboard from './BranchLoadsDashboard.js';
@@ -212,7 +203,6 @@ export default function UnifiedDashboard(){
     }catch(e){setManageNote(e.message||'Password update failed.')}finally{setManageBusy(false)}
   }
 
-  const speedPostAllowed=Boolean(session&&(session.role==='admin'||String(session.username||'').toLowerCase()==='sonu'));
   const branchLogin=Boolean(session?.role==='employee'&&['JIND','KARNAL'].includes(session.branchScope));
   const haryanaLogin=Boolean(session?.role==='haryana_admin'&&session.branchScope==='HARYANA');
   const accountsLogin=Boolean(session?.role==='employee'&&session.branchScope==='ACCOUNTS'&&session.username==='accounts');
@@ -227,7 +217,7 @@ export default function UnifiedDashboard(){
     :libraryLogin
     ?<LibraryDashboard initialTab="seats"/>
     :notesLogin
-    ?<StudyNotesDashboard readOnly/>
+    ?<p>This page is no longer available.</p>
     :accountsLogin
     ?<AccountDashboard/>
     :haryanaLogin
@@ -240,44 +230,22 @@ export default function UnifiedDashboard(){
        ?<MonthlyDashboard/>
     :session?.role==='admin'&&selectedDashboard==='IMPORT_PROFIT'
       ?<ImportFinanceSection/>
-    :session?.role==='admin'&&selectedDashboard==='IMPORT_CUSTOMER_ALLOCATION'
-      ?<ImportCustomerAllocation view="DATA"/>
     :session?.role==='admin'&&selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'
-      ?<ImportCustomerAllocation view="SUMMARY"/>
+      ?<ImportCustomerAllocation/>
     :session?.role==='admin'&&selectedDashboard==='STOCKS'
       ?<StocksDashboard/>
-    :session?.role==='admin'&&selectedDashboard==='COMMODITIES'
-      ?<CommodityDashboard/>
-    :session?.role==='admin'&&selectedDashboard==='PERSONAL_ACCOUNTS'
-      ?<PersonalAccountsDashboard/>
     :session?.role==='admin'&&selectedDashboard==='PERSONAL_DAILY_EXPENSES'
       ?<PersonalDailyExpensesDashboard/>
     :session?.role==='admin'&&selectedDashboard==='EXPORT_PROFIT'
       ?<ExportFinanceSection/>
-    :session?.role==='admin'&&selectedDashboard==='SALARY'
-      ?<SalaryDashboard/>
-    :session?.role==='admin'&&selectedDashboard==='EMPLOYEE_ATTENDANCE'
-      ?<EmployeeAttendanceDashboard/>
     :session?.role==='admin'&&selectedDashboard.startsWith('LIBRARY_')
       ?<LibraryDashboard key={selectedDashboard} initialTab={selectedDashboard==='LIBRARY_NO_SEAT'?'without':selectedDashboard==='LIBRARY_RENEWALS'?'renewals':selectedDashboard==='LIBRARY_EXPENSES'?'expenses':'seats'}/>
-    :session?.role==='admin'&&selectedDashboard==='MONTHLY_EXPENSES'
-      ?<MonthlyExpensesDashboard/>
     :session?.role==='admin'&&selectedDashboard==='ACCOUNT'
       ?<AccountDashboard/>
     :session?.role==='admin'&&selectedDashboard==='OTHER_COUNTRIES'
       ?<CountryLoadAnalysisDashboard/>
-    :session?.role==='admin'&&selectedDashboard==='DATA_ANALYSIS'
-      ?<AuditDataAnalysisDashboard/>
-    :session?.role==='admin'&&selectedDashboard==='ADMIN_NOTES'
-      ?<AdminNotesDashboard currentUser={session}/>
-    :session?.role==='admin'&&selectedDashboard==='NOTES'
-      ?<StudyNotesDashboard/>
-    :speedPostAllowed&&selectedDashboard==='SPEED_POST'
-      ?<SpeedPostDashboard currentUser={session}/>
     :<DashboardClient isAdmin={session?.role==='admin'} currentUser={session}
-        onLogout={logout}
-        onOpenSpeedPost={speedPostAllowed?()=>setSelectedDashboard('SPEED_POST'):null}
-        onOpenAdminNotes={session?.role==='admin'?()=>setSelectedDashboard('ADMIN_NOTES'):null}/>;
+        onLogout={logout}/>;
   if(loading)return <main className="loginShell"><section className="loginCard"><div className="eyebrow">MAYAVI CARGO</div><h1>Opening secure dashboard…</h1></section></main>;
 
   const cargoView = dashboardView.type === DashboardClient;
@@ -291,21 +259,13 @@ export default function UnifiedDashboard(){
       {!branchLogin&&!haryanaLogin&&!accountsLogin&&!notesLogin&&!libraryLogin&&!stocksLogin&&selectedDashboard!=='AIR_CARGO'&&<button style={{...topAccountButton,background:'#dbeafe',color:'#17419b'}} onClick={()=>setSelectedDashboard('AIR_CARGO')}>← BACK TO AIR CARGO</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('MONTHLY')} style={{...topAccountButton,background:selectedDashboard==='MONTHLY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY RECORDS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT PROFIT SHEET</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_ALLOCATION')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_ALLOCATION'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT CUSTOMER P&L</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_SUMMARY')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY CUSTOMER SUMMARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('STOCKS')} style={{...topAccountButton,background:selectedDashboard==='STOCKS'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('COMMODITIES')} style={{...topAccountButton,background:selectedDashboard==='COMMODITIES'?'#dbeafe':'#fff',color:'#17419b'}}>COMMODITIES</button>}
-      {session.role==='admin'&&!session.branchScope&&<a href="/health" style={{...topAccountButton,background:'#fff',color:'#17419b'}}>MAYAVI HEALTH</a>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_ACCOUNTS')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_ACCOUNTS'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL ACCOUNTS</button>}
+      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_DAILY_EXPENSES')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_DAILY_EXPENSES'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL DAILY EXPENSES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('EXPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='EXPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>EXPORT PROFIT SHEET</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('SALARY')} style={{...topAccountButton,background:selectedDashboard==='SALARY'?'#dbeafe':'#fff',color:'#17419b'}}>SALARY</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('EMPLOYEE_ATTENDANCE')} style={{...topAccountButton,background:selectedDashboard==='EMPLOYEE_ATTENDANCE'?'#dbeafe':'#fff',color:'#17419b'}}>ATTENDANCE</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('LIBRARY_SEATS')} style={{...topAccountButton,background:selectedDashboard.startsWith('LIBRARY_')?'#dbeafe':'#fff',color:'#17419b'}}>LIBRARY</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('MONTHLY_EXPENSES')} style={{...topAccountButton,background:selectedDashboard==='MONTHLY_EXPENSES'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY EXPENSES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('OTHER_COUNTRIES')} style={{...topAccountButton,background:selectedDashboard==='OTHER_COUNTRIES'?'#dbeafe':'#fff',color:'#17419b'}}>OTHER COURIER SUMMARY</button>}
-      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('DATA_ANALYSIS')} style={{...topAccountButton,background:selectedDashboard==='DATA_ANALYSIS'?'#dbeafe':'#fff',color:'#17419b'}}>DATA ANALYSIS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('ACCOUNT')} style={{...topAccountButton,background:selectedDashboard==='ACCOUNT'?'#dbeafe':'#fff',color:'#17419b'}}>ACCOUNT</button>}
-       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('NOTES')} style={{...topAccountButton,background:selectedDashboard==='NOTES'?'#dbeafe':'#fff',color:'#17419b'}}>NOTES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('BRANCH_LOADS')} style={{...topAccountButton,background:selectedDashboard==='BRANCH_LOADS'?'#dbeafe':'#fff',color:'#17419b'}}>JIND / KARNAL LOADS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('JEPO_TRACKING')} style={{...topAccountButton,background:selectedDashboard==='JEPO_TRACKING'?'#dbeafe':'#fff',color:'#17419b'}}>JEPO TRACKING</button>}
       {session.role==='admin'&&<button onClick={()=>{setManageOpen(true);setManageNote('')}} style={topAccountButton}>MANAGE USER PASSWORDS</button>}

@@ -31,9 +31,6 @@
     "app/api/cron/ethiopian/route.js": {
       "maxDuration": 120
     },
-    "app/api/cron/speedpost/route.js": {
-      "maxDuration": 300
-    },
     "app/api/cron/cathay/route.js": {
       "maxDuration": 260
     },
@@ -84,7 +81,10 @@
     }
   },
   "crons": [
-    {"path": "/api/stocks-nifty", "schedule": "*/5 10-11 * * 1-5"},
+    {
+      "path": "/api/stocks-nifty",
+      "schedule": "*/5 10-11 * * 1-5"
+    },
     {
       "path": "/api/cron/refresh",
       "schedule": "0 */2 * * *"
@@ -96,10 +96,6 @@
     {
       "path": "/api/cron/ethiopian",
       "schedule": "*/30 * * * *"
-    },
-    {
-      "path": "/api/cron/speedpost",
-      "schedule": "0 */2 * * *"
     },
     {
       "path": "/api/cron/cathay",

@@ -4,13 +4,13 @@ import './mayaviSidebar.css';
 
 export const metadata={
   metadataBase:new URL('https://tracker.mayavicargo.com'),
-  title:'Mayavi Cargo — Live MAWB & Speed Post Tracker',
-  description:'Live MAWB import and export tracking, airline arrival and departure updates, and private India Speed Post tracking on Mayavi Cargo.',
+  title:'Mayavi Cargo — Live MAWB Tracker',
+  description:'Live MAWB import and export tracking and airline arrival and departure updates on Mayavi Cargo.',
   alternates:{canonical:'/'},
   robots:{index:true,follow:true,googleBot:{index:true,follow:true}},
   openGraph:{
-    title:'Mayavi Cargo — Live MAWB & Speed Post Tracker',
-    description:'Track MAWB cargo arrivals, departures and India Speed Post shipments with Mayavi Cargo.',
+    title:'Mayavi Cargo — Live MAWB Tracker',
+    description:'Track MAWB cargo arrivals and departures with Mayavi Cargo.',
     url:'https://tracker.mayavicargo.com',
     siteName:'Mayavi Cargo',
     type:'website'

@@ -5,7 +5,7 @@ import { useRef } from 'react';
 // signed-in dashboard routes; the sidebar never grants API access by itself.
 const cargo = (id,label,tab,view='ACTIVE')=>({id,label,dashboard:'AIR_CARGO',tab,view});
 const page = (id,label,dashboard)=>({id,label,dashboard});
-export default function MayaviSidebar({session,selectedDashboard,cargoNav,onSelect,onManagePasswords,onChangePassword,onLogout,speedPostAllowed}){
+export default function MayaviSidebar({session,selectedDashboard,cargoNav,onSelect,onManagePasswords,onChangePassword,onLogout}){
   const settingsRef=useRef(null);
   const admin=session?.role==='admin';
   const branch=['JIND','KARNAL'].includes(session?.branchScope);
@@ -41,21 +41,13 @@ export default function MayaviSidebar({session,selectedDashboard,cargoNav,onSele
       ]:[])
     ]});
     if(admin){
-      sections.push({title:'TRADING',items:[page('stocks','Indices / Stocks','STOCKS'),page('commodities','Commodities','COMMODITIES')]});
+      sections.push({title:'TRADING',items:[page('stocks','Indices / Stocks','STOCKS')]});
       sections.push({title:'FINANCE',items:[
         page('import-profit','Import Profit Sheet','IMPORT_PROFIT'),
-        page('import-customer-allocation','Import Customer P&L','IMPORT_CUSTOMER_ALLOCATION'),
         page('import-customer-summary','Monthly Customer Summary','IMPORT_CUSTOMER_SUMMARY'),
-        page('personal-accounts','Personal Accounts','PERSONAL_ACCOUNTS'),
         page('personal-daily-expenses','Personal Daily Expenses','PERSONAL_DAILY_EXPENSES'),
         page('export-profit','Export Profit Sheet','EXPORT_PROFIT'),
-        page('salary','Salary','SALARY'),
-        page('monthly-expenses','Monthly Expenses','MONTHLY_EXPENSES'),
         page('account','Accounts & Summary','ACCOUNT')
-      ]});
-      // Attendance is a standalone tab, never tucked under Salary or Finance.
-      sections.push({title:'STAFF ATTENDANCE',items:[
-        page('attendance','Attendance','EMPLOYEE_ATTENDANCE')
       ]});
       sections.push({title:'LIBRARY',items:[
         page('library-seats','Seat Bookings','LIBRARY_SEATS'),
@@ -65,14 +57,10 @@ export default function MayaviSidebar({session,selectedDashboard,cargoNav,onSele
       ]});
     }
     const operations=[
-      ...(speedPostAllowed?[page('speed-post','Speed Post','SPEED_POST')]:[]),
       ...(admin?[
         page('branch','Jind / Karnal Loads','BRANCH_LOADS'),
         page('jepo-tracking','JEPO Tracking','JEPO_TRACKING'),
         page('other-couriers','Other Courier Summary','OTHER_COUNTRIES'),
-        page('analysis','Data Analysis','DATA_ANALYSIS'),
-        page('meetings','Meetings & Daily Updates','ADMIN_NOTES'),
-        page('notes','Study Notes','NOTES')
       ]:[])
     ];
     if(operations.length)sections.push({title:'OPERATIONS',items:operations});
