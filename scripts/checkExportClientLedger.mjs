@@ -36,3 +36,11 @@ assert.equal(validEiciAmount('1.333'),null);
 assert.equal(gst(1.25),0.23);
 assert.equal(exportLedgers([first],[],[],[])[0].entries[0].fee,null);
 console.log('Export ledger checks passed');
+const {billLines}=await import('../lib/eiciBill.mjs');
+const pdfRow=(y,values)=>values.map((str,i)=>({str,transform:[1,0,0,1,i*140,y],width:90}));
+const bill=billLines([...pdfRow(60,['MAWB','Taxable amount','GST','Total']),
+  ...pdfRow(40,['157-38914816','1,200.50','216.09','1,416.59'])],1);
+assert.equal(bill[0].awb,'15738914816');
+assert.equal(bill[0].amount,'1200.50');
+assert.equal(gst(Number(bill[0].amount)),216.09);
+assert.equal(billLines(pdfRow(40,['157-38914816','500','590']),2)[0].amount,'');

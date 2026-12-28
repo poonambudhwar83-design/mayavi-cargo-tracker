@@ -1,4 +1,5 @@
 'use client';
+import {gst,validEiciAmount} from '../lib/exportClientLedger.js';
 import {useCallback,useEffect,useRef,useState} from 'react';
 const API='/api/export-client-ledger';
 const money=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2});
@@ -54,8 +55,8 @@ export default function ExportClientLedger(){
     if(busy)return;
     setBusy(true);report('Saving…');
     try{
-      await request(path,method,body);
-      done?.();report('Saved');await refresh();
+      const result=await request(path,method,body);
+      done?.();report(body?.action==='BILL'?'Saved '+result.saved+' of '+body.rows.length+' EICI amounts. Existing or unmatched MAWBs skipped.':'Saved');await refresh();
     }catch(err){report(err.message);}
     finally{setBusy(false);}
   }
@@ -83,6 +84,7 @@ export default function ExportClientLedger(){
       EICI + 18% GST goes to account. Negative balances are advances. All Export masters included, pending handovers shown last.
       <strong role="status" style={{display:'block',marginTop:8}}>{message||(!clients?'Loading…':!clients.length?'No Export clients yet.':'')}</strong>
     </section>
+    {clients&&<BillUpload clients={clients} busy={busy} save={save}/>}
     {!c&&clients?.length>0&&<section style={{...panel,overflowX:'auto'}}>
       <table style={{width:'100%'}}><thead><tr>{['Client','Masters','Account','Cash','Total balance','Pending details'].map(h=><th key={h} style={head}>{h}</th>)}</tr></thead>
         <tbody>{clients.map(x=>{
@@ -134,4 +136,57 @@ export default function ExportClientLedger(){
       </div>
     </section>}
   </main>;
+}
+
+function BillUpload({clients,busy,save}){
+  const [rows,setRows]=useState([]),[note,setNote]=useState(''),[reading,setReading]=useState(false);
+  const masters=new Map(clients.flatMap(c=>c.entries.filter(e=>e.awb).map(e=>[e.awb,{name:c.name,fee:e.fee}])));
+  async function upload(event){
+    const input=event.target,file=input.files[0];
+    if(!file)return;
+    input.value='';setRows([]);setNote('');setReading(true);
+    try{
+      if(file.size>4000000)throw Error('Maximum file size is 4 MB.');
+      const body=new FormData();body.append('bill',file);
+      const res=await fetch('/api/eici-bill',{method:'POST',body});
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error||'Cannot read PDF.');
+      const counts=new Map();
+      for(const r of data.rows)counts.set(r.awb,(counts.get(r.awb)||0)+1);
+      setRows(data.rows.map(r=>({...r,duplicate:counts.get(r.awb)>1})));
+      setNote(file.name+' · '+data.rows.length+' matches in PDF. '+(data.reviewPages.length?'Check pages with no readable MAWB: '+data.reviewPages.join(', ')+'. ':'')+'Scanned pages require manual review.');
+    }catch(err){setNote(err.message);}
+    finally{setReading(false);}
+  }
+  function reason(r){
+    const m=masters.get(r.awb);
+    if(!m)return 'No Export match';
+    if(m.fee!==null)return 'Already saved '+currency(m.fee);
+    if(r.duplicate)return 'Repeated MAWB · review manually';
+    return '';
+  }
+  const selected=rows.filter(r=>r.checked&&!reason(r)&&validEiciAmount(r.amount)!==null);
+  const edit=(index,patch)=>setRows(prev=>prev.map((r,i)=>i===index?{...r,...patch}:r));
+  return <section style={panel}>
+    <label><b>Upload EICI bill PDF</b> <input type="file" accept=".pdf,application/pdf" disabled={busy||reading} onChange={upload}/></label>
+    <p role="status">{reading?'Reading PDF…':note}</p>
+    {rows.length>0&&<>
+      <p>Review all clients against the bill. Tick only verified pre-tax EICI amounts. GST is added separately. Resolve repeated MAWBs in the client ledger.</p>
+      <div style={{maxHeight:360,overflow:'auto'}}><table style={{width:'100%'}}>
+        <thead><tr>{['Apply','Client / MAWB','PDF line','EICI before GST','GST 18%'].map(h=><th key={h} style={head}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r,i)=>{
+          const blocked=reason(r),amount=validEiciAmount(r.amount);
+          return <tr key={i}>
+            <td style={cell}><input type="checkbox" aria-label={'Apply '+r.awb} disabled={busy||!!blocked||amount===null} checked={!blocked&&!!r.checked} onChange={e=>edit(i,{checked:e.target.checked})}/></td>
+            <td style={cell}>{masters.get(r.awb)?.name}<br/>{awb(r.awb)}</td>
+            <td style={{...cell,whiteSpace:'normal',minWidth:240}}>p. {r.page} · {r.source}</td>
+            <td style={cell}>{blocked||<input aria-label={'Base EICI '+r.awb} disabled={busy} style={{...field,width:120}} value={r.amount} placeholder="Check bill" onChange={e=>edit(i,{amount:e.target.value,checked:false})}/>}</td>
+            <td style={cell}>{!blocked&&amount!==null?currency(gst(amount)):'—'}</td>
+          </tr>
+        })}</tbody>
+      </table></div>
+      <button style={button} disabled={busy||!selected.length} onClick={()=>save({action:'BILL',rows:selected.map(({awb,amount})=>({awb,amount}))},'PATCH',API,()=>setRows(prev=>prev.map(r=>({...r,checked:false}))))}>Save {selected.length} verified amounts</button>
+      <button disabled={busy} style={{...button,marginLeft:10}} onClick={()=>{setRows([]);setNote('')}}>Close preview</button>
+    </>}
+  </section>;
 }

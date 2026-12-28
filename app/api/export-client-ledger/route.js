@@ -67,6 +67,17 @@ export async function PATCH(request){
   try{
     const body=await request.json().catch(()=>({})),sql=db();
     await ensure(sql);
+    if(body.action==='BILL'){
+      const rows=Array.isArray(body.rows)?body.rows.map(r=>({awb:ledgerAwb(r?.awb),amount:validEiciAmount(r?.amount)})):[];
+      if(!rows.length||rows.length>2000||new Set(rows.map(r=>r.awb)).size!==rows.length||rows.some(r=>!r.awb||r.amount===null))
+        return reply({ok:false,error:'Verify the MAWBs and pre-tax amounts.'},400);
+      const inserted=await sql`INSERT INTO mayavi_export_client_eici(awb,amount,updated_by)
+        SELECT b.awb,b.amount,${admin.username}
+        FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS b(awb text,amount numeric)
+        WHERE EXISTS (SELECT 1 FROM mayavi_shipments s WHERE s.awb=b.awb AND UPPER(s.data->>'shipmentType')='EXPORT')
+        ON CONFLICT(awb) DO NOTHING RETURNING awb`;
+      return reply({ok:true,saved:inserted.length});
+    }
     if(body.action==='EICI'){
       const awb=ledgerAwb(body.awb);
       const value=validEiciAmount(body.amount);
