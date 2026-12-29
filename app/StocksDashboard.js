@@ -63,14 +63,16 @@ function IndexScoreDisplay({data,clock,error}){
      </div>}
      <div>Expected strike {strike?fmt(strike,0)+' '+side.toUpperCase():'—'}</div>
      {plan&&<div style={{marginTop:6,lineHeight:1.5}}>
-      <strong style={{color}}>EARLY ENTRY · PAPER</strong>
+      <strong style={{color}}>{plan.watchOnly?'EXPIRY · WATCH ONLY':'EARLY ENTRY · PAPER'}</strong>
       <div>LTP ₹{fmt(plan.ltp)}</div>
-      {plan.entry>0&&<strong>Entry (ask) ₹{fmt(plan.entry)}</strong>}
+      {plan.entry>0&&<strong>{plan.watchOnly?'Reference ask':'Entry (ask)'} ₹{fmt(plan.entry)}</strong>}
       {plan.pending?<div style={{color:'#92400e'}}>{plan.pending}</div>:<>
        <div style={{color:'#b91c1c'}}>SL ₹{fmt(plan.stop)}</div>
-       <div>Target 1 ₹{fmt(plan.target1)}</div>
-       <div>Target 2 ₹{fmt(plan.target2)}</div>
-       <small>{plan.source}</small>
+       <div>Risk ₹{fmt(plan.risk)} / unit</div>
+       <div>Target 1 · 1:1 ₹{fmt(plan.target1)}</div>
+       <div>Target 2 · 1:2 ₹{fmt(plan.target2)}</div>
+       <small>{plan.source}{plan.band!=null?' · Index '+fmt(plan.band):''}</small>
+       <div><small>Estimate at current ask</small></div>
       </>}
      </div>}
     </div>;

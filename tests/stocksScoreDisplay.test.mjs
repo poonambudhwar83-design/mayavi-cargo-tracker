@@ -65,3 +65,30 @@ test('early levels require live matching quotes and usable risk data',()=>{
   assert.equal(earlyPaperPlan({...put,atmQuote:{...put.atmQuote,pe:{...leg,bid:85}}},'pe',true,clock).entry,undefined);
   assert.equal(earlyPaperPlan({...put,signal:{side:'PE'}},'pe',true,clock),null);
 });
+
+const metrics={bbLower:25650,bbMid:25700,bbUpper:25750,atr:20};
+test('PE uses distance to mid and fixed multiples of tick-rounded risk',()=>{
+  const p=earlyPaperPlan({...put,metrics,spot:25689.97},'pe',true,clock);
+  assert.deepEqual([p.band,p.risk,p.stop,p.target1,p.target2],[25700,5.05,94.95,105.05,110.1]);
+  const upper=earlyPaperPlan({...put,metrics,spot:25720},'pe',true,clock);
+  assert.equal(upper.band,25750);
+  assert.equal(upper.target2,130);
+});
+test('CE uses support and increases the long premium targets',()=>{
+  const ce={...leg,key:'25700CE',delta:0.4};
+  const data={...put,metrics,weighted:{scores:{ce:50}},atmQuote:{strike:25700,ce},
+    expectedWatch:{expiry:put.expiry,base:{ce:{key:ce.key,strike:25700}}}};
+  const p=earlyPaperPlan({...data,spot:25680},'ce',true,clock);
+  assert.deepEqual([p.band,p.stop,p.target1,p.target2],[25650,88,112,124]);
+  assert.equal(earlyPaperPlan({...data,spot:25710},'ce',true,clock).stop,96);
+});
+test('expiry levels are watch only and invalid stops stay pending',()=>{
+  const expiry='2026-12-11';
+  const data={...put,metrics,spot:25680,expiry,expectedWatch:{...put.expectedWatch,expiry}};
+  const p=earlyPaperPlan(data,'pe',true,clock);
+  assert.equal(p.watchOnly,true);
+  assert.equal(p.target2,120);
+  assert.equal(earlyPaperPlan({...data,spot:25760},'pe',true,clock).target1,undefined);
+  assert.equal(earlyPaperPlan({...data,spot:25699},'pe',true,clock).target1,undefined);
+  assert.equal(earlyPaperPlan({...data,metrics:{}},'pe',true,clock).target1,undefined);
+});
