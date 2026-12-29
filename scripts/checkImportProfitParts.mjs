@@ -201,7 +201,7 @@ assert.ok(profitUi.includes("['S.No.','MAWB','Arrival Date','Client','Goods'"));
 assert.ok(profitUi.includes("const columns=['MAWB','Arrival Date','Client','Goods'"));
 assert.ok(profitUi.includes("return [row.mawb,row.arrivalDate||'',row.clientName"));
 assert.ok(!profitUi.includes("'Part / Register'"));
-assert.ok(profitUi.includes('colSpan={25}'),'25 Import Profit columns including Arrival Date, 15%, Gross Profit, Total Expense and Mayavi Expense');
+assert.ok(profitUi.includes('colSpan={26}'),'26 Import Profit columns including Arrival Date, 15%, Gross Profit, Total Expense, Mayavi Expense and Difference');
 assert.ok(profitUi.includes('colSpan={5}'));
 assert.ok(profitUi.includes('function compareByArrival(a,b,today)'));
 assert.ok(profitUi.includes('const today=todayInIndia();'));

@@ -97,6 +97,8 @@ function figures(row={}){
   const driverExpense=Math.round(masterDriverExpense*allocation*100)/100;
   // Reporting only. Both components are already included in total cost.
   const mayaviExpense=goodsCharge===null?null:Math.round((driverExpense+goodsCharge)*100)/100;
+  const differencePaise=row.expensePaise==null||mayaviExpense===null
+    ?null:row.expensePaise-Math.round(mayaviExpense*100);
   // Total Cost includes genuine freight, duty, handling, driver and goods
   // expenses, but NO extra 15% Goods Charge for any goods or client.
   const totalCost=importTotalCost({duty,eici,driverExpense,goodsCharge,freightCharge,proteinDeduction,siibDeduction});
@@ -107,7 +109,7 @@ function figures(row={}){
   // Origin freight, 15% Goods Charge reporting and all other cost rules are unchanged.
   const grossProfit=importGrossProfit(profit,proteinDeduction,siibDeduction);
   const profitPerKg=profit===null||kg===null||kg<=0?null:profit/kg;
-  return {kg,excessWeight,excessProfit,baseProfit,bags,averageWeightPerBag,duty,rate,eici,goodsCharge,goodsCharge15Percent,chargePerBag,totalCost,dutyPerKg,proteinDeduction,freightRegion,freightRate,freightCharge,dxbFreightDeduction,usaFreightDeduction,canadaFreightDeduction,germanyFreightDeduction,siibDeduction,driverExpense,profit,profitPerKg,grossProfit,mayaviExpense};
+  return {kg,excessWeight,excessProfit,baseProfit,bags,averageWeightPerBag,duty,rate,eici,goodsCharge,goodsCharge15Percent,chargePerBag,totalCost,dutyPerKg,proteinDeduction,freightRegion,freightRate,freightCharge,dxbFreightDeduction,usaFreightDeduction,canadaFreightDeduction,germanyFreightDeduction,siibDeduction,driverExpense,profit,profitPerKg,grossProfit,mayaviExpense,differencePaise};
 }
 function displayMoney(value){return value===null||!Number.isFinite(value)?'—':money.format(value)}
 function totalCostDetails(n){
@@ -125,14 +127,15 @@ function totalCostDetails(n){
 }
 function displayAmount(value){return value===null||!Number.isFinite(value)?'—':quantity.format(value)}
 function downloadCsv(rows,month=''){
-  const columns=['MAWB','Arrival Date','Client','Goods','Origin','Total Bags','Average Weight per Bag (kg)','Total Weight (kg)','Excess Weight (kg; no additional cost)','Total Duty','Duty per kg','Rate (INR/kg)','EICI (15 x kg)','Goods Charge (HH CMB (Sri Lanka) or HKG 1500/bag; HH other 340/bag; Protein UAE incl DXB DWC SHJ AUH 3000/bag; Protein USA incl JFK, Canada, Germany 1800/bag; Protein other origins 1500/bag; Clothes, Battery and Switch 1500/bag)','15% of Goods Charge (excludes HH 340/bag; reporting only)','Profit (Rate x Weight - Total Cost + Excess Profit)','Excess Profit (Excess Weight x Rate; no costs)','UAE Protein Freight (173 x kg)','USA Protein Freight (410 x kg; includes JFK)','Canada Protein Freight (450 x kg)','Germany Protein Freight (322 x kg)','Total Cost (includes all expenses)','Driver Expense (INR; editable per MAWB; default 2600)','Profit per kg (Profit / Total Weight)','Protein / Clothes Deduction (Protein Canada Germany USA 80 x kg, other origins including DXB 50 x kg; Clothes 30 x kg)','Average Weight per Bag (kg)','Gross Profit (Profit + Protein/Clothes Deduction)','Total Expense','Mayavi Expense'];
+  const columns=['MAWB','Arrival Date','Client','Goods','Origin','Total Bags','Average Weight per Bag (kg)','Total Weight (kg)','Excess Weight (kg; no additional cost)','Total Duty','Duty per kg','Rate (INR/kg)','EICI (15 x kg)','Goods Charge (HH CMB (Sri Lanka) or HKG 1500/bag; HH other 340/bag; Protein UAE incl DXB DWC SHJ AUH 3000/bag; Protein USA incl JFK, Canada, Germany 1800/bag; Protein other origins 1500/bag; Clothes, Battery and Switch 1500/bag)','15% of Goods Charge (excludes HH 340/bag; reporting only)','Profit (Rate x Weight - Total Cost + Excess Profit)','Excess Profit (Excess Weight x Rate; no costs)','UAE Protein Freight (173 x kg)','USA Protein Freight (410 x kg; includes JFK)','Canada Protein Freight (450 x kg)','Germany Protein Freight (322 x kg)','Total Cost (includes all expenses)','Driver Expense (INR; editable per MAWB; default 2600)','Profit per kg (Profit / Total Weight)','Protein / Clothes Deduction (Protein Canada Germany USA 80 x kg, other origins including DXB 50 x kg; Clothes 30 x kg)','Average Weight per Bag (kg)','Gross Profit (Profit + Protein/Clothes Deduction)','Total Expense','Mayavi Expense','Difference'];
   const values=rows.map(row=>{
     const n=figures(row);
-    return [row.mawb,row.arrivalDate||'',row.clientName,row.goodsCategory||'',row.origin||'',row.bags,n.averageWeightPerBag,row.weight,row.excessWeight??'',row.totalDuty,n.dutyPerKg,row.rate,n.eici,n.goodsCharge,n.goodsCharge15Percent,n.profit,n.excessProfit??'',n.dxbFreightDeduction,n.usaFreightDeduction,n.canadaFreightDeduction,n.germanyFreightDeduction,n.totalCost,n.driverExpense,n.profitPerKg,['PROTEIN','CLOTHES'].includes(String(row.goodsCategory||'').toUpperCase())&&n.kg!==null?n.proteinDeduction+n.siibDeduction:'',n.averageWeightPerBag,n.grossProfit,row.expensePaise==null?'':(row.expensePaise/100).toFixed(2),n.mayaviExpense?.toFixed(2)??''];
+    return [row.mawb,row.arrivalDate||'',row.clientName,row.goodsCategory||'',row.origin||'',row.bags,n.averageWeightPerBag,row.weight,row.excessWeight??'',row.totalDuty,n.dutyPerKg,row.rate,n.eici,n.goodsCharge,n.goodsCharge15Percent,n.profit,n.excessProfit??'',n.dxbFreightDeduction,n.usaFreightDeduction,n.canadaFreightDeduction,n.germanyFreightDeduction,n.totalCost,n.driverExpense,n.profitPerKg,['PROTEIN','CLOTHES'].includes(String(row.goodsCategory||'').toUpperCase())&&n.kg!==null?n.proteinDeduction+n.siibDeduction:'',n.averageWeightPerBag,n.grossProfit,row.expensePaise==null?'':(row.expensePaise/100).toFixed(2),n.mayaviExpense?.toFixed(2)??'',n.differencePaise===null?'':(n.differencePaise/100).toFixed(2)];
   });
-  const csv=[columns,...values].map(items=>items.map(item=>{
+  const csv=[columns,...values].map(items=>items.map((item,index)=>{
     const raw=String(item??'');
-    const safe=/^[=+@\-]/.test(raw)?"'"+raw:raw;
+    const signedDifference=columns[index]==='Difference'&&/^-\d+\.\d{2}$/.test(raw);
+    const safe=!signedDifference&&/^[=+@\-]/.test(raw)?"'"+raw:raw;
     return '"'+safe.replace(/"/g,'""')+'"';
   }).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}));
@@ -226,6 +229,7 @@ export default function ImportProfitSheet(){
     return results;
   },[rows,drafts,search,clientFilter,goodsFilter,rateSort,expenses.amounts]);
   const totals=useMemo(()=>{
+    let differencePaise=null;
     let mayaviPaise=0,knownMayavi=0;
     let bags=0,weight=0,excessWeight=0,excessProfit=0,duty=0,eici=0,goodsCharge=0,goodsCharge15Percent=0,proteinClothesDeduction=0,cost=0,driverExpense=0,profit=0,grossProfit=0,completed=0,dutyKnown=0,rateSum=0,rateKnown=0,dutyPerKgSum=0,dutyPerKgKnown=0,completedWeight=0,averageWeightTotal=0,averageBagsTotal=0;
     for(const row of filtered){
@@ -244,10 +248,11 @@ export default function ImportProfitSheet(){
       if(n.rate!==null){rateSum+=n.rate;rateKnown++}
       if(n.totalCost!==null)cost+=n.totalCost;
       driverExpense+=n.driverExpense;
+      if(n.differencePaise!==null)differencePaise=(differencePaise??0)+n.differencePaise;
       if(n.mayaviExpense!==null){mayaviPaise+=Math.round(n.mayaviExpense*100);knownMayavi++}
       if(n.profitPerKg!==null){profit+=n.profit;grossProfit+=n.grossProfit;completedWeight+=n.kg;completed++}
     }
-    return {mayaviExpense:knownMayavi?mayaviPaise/100:null,bags,weight,excessWeight,excessProfit,duty,eici,goodsCharge,goodsCharge15Percent,proteinClothesDeduction,cost,driverExpense,profit,grossProfit,completed,dutyKnown,rateSum,rateKnown,dutyPerKgSum,dutyPerKgKnown,completedWeight,averageWeightPerBag:averageBagsTotal>0?averageWeightTotal/averageBagsTotal:null};
+    return {differencePaise,mayaviExpense:knownMayavi?mayaviPaise/100:null,bags,weight,excessWeight,excessProfit,duty,eici,goodsCharge,goodsCharge15Percent,proteinClothesDeduction,cost,driverExpense,profit,grossProfit,completed,dutyKnown,rateSum,rateKnown,dutyPerKgSum,dutyPerKgKnown,completedWeight,averageWeightPerBag:averageBagsTotal>0?averageWeightTotal/averageBagsTotal:null};
   },[filtered]);
   return <main style={{padding:'20px clamp(12px,3vw,32px)',background:'#f5f8fc',minHeight:'75vh',color:'#122139'}}>
     <div style={{maxWidth:1650,margin:'auto'}}>
@@ -302,7 +307,7 @@ export default function ImportProfitSheet(){
       <div style={{overflowX:'auto',background:'#fff',border:'1px solid #dae4f0',borderRadius:12}}>
         <table style={{width:'100%',borderCollapse:'separate',borderSpacing:0}}>
           <thead><tr>
-            {['S.No.','MAWB','Arrival Date','Client','Goods','Bags (Total)','Avg kg / Bag','Weight (kg)','Excess Weight (kg)','Total Duty (₹)','Duty/kg (₹)','Rate (₹/kg)','EICI 15 × kg','Goods Charge (₹)','15% of Goods Charge (₹)','Profit (₹)','Excess Profit (₹)','Total Cost (₹)','Driver Expense (₹)','Profit per kg (₹/kg)','Protein / Clothes Deduction (₹)','Average Weight per Bag (kg)','Gross Profit (₹)','Total Expense','Mayavi Expense'].map(label=><th key={label} style={header}>
+            {['S.No.','MAWB','Arrival Date','Client','Goods','Bags (Total)','Avg kg / Bag','Weight (kg)','Excess Weight (kg)','Total Duty (₹)','Duty/kg (₹)','Rate (₹/kg)','EICI 15 × kg','Goods Charge (₹)','15% of Goods Charge (₹)','Profit (₹)','Excess Profit (₹)','Total Cost (₹)','Driver Expense (₹)','Profit per kg (₹/kg)','Protein / Clothes Deduction (₹)','Average Weight per Bag (kg)','Gross Profit (₹)','Total Expense','Mayavi Expense','Difference'].map(label=><th key={label} style={header}>
               {label==='Client'?<div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:145}}><span>Client {clientFilter?'▾':'↕'}</span><select aria-label="Filter by client in Import Profit Client column" value={clientFilter} onChange={e=>setClientFilter(e.target.value)} style={{padding:'6px 7px',width:'100%',maxWidth:190,border:'1px solid #b4c6e1',borderRadius:6,color:'#173e6f',fontSize:12,fontWeight:700,background:'#fff',cursor:'pointer'}}><option value="">All Clients</option>{clientOptions.map(client=><option key={client} value={client}>{client}</option>)}</select></div>:label==='Rate (₹/kg)'?<button type="button" aria-label="Sort by rate ascending or descending" title="Tap to sort rate (ascending / descending / original)" onClick={()=>setRateSort(current=>current===''?'asc':current==='asc'?'desc':'')} style={{border:0,padding:0,font:'inherit',fontWeight:800,color:'inherit',background:'transparent',cursor:'pointer',whiteSpace:'nowrap'}}>Rate (₹/kg) {rateSort==='asc'?'▲':rateSort==='desc'?'▼':'↕'}</button>:label}
             </th>)}
           </tr></thead>
@@ -387,9 +392,10 @@ export default function ImportProfitSheet(){
                 <td style={{...cell,fontWeight:900,color:n.grossProfit===null?'#64748b':n.grossProfit<0?'#b91c1c':'#14804b',background:'#f0fdf4'}} title="Gross Profit = existing Profit + Protein handling deduction + Clothes SIIB deduction. Only these two deductions are added back.">{displayMoney(n.grossProfit)}</td>
                 <td style={cell}>{expenseMoney(row.expensePaise)}</td>
                 <td style={{...cell,fontWeight:800}} title="Driver Expense + Goods Charge">{displayMoney(n.mayaviExpense)}</td>
+                <td style={{...cell,fontWeight:800}} title="Total Expense − Mayavi Expense">{expenseMoney(n.differencePaise)}</td>
               </tr>
             })}
-            {!filtered.length&&<tr><td colSpan={25} style={{padding:28,textAlign:'center',color:'#64748b'}}>{loading?'Loading existing Import shipments…':'No Import MAWB found.'}</td></tr>}
+            {!filtered.length&&<tr><td colSpan={26} style={{padding:28,textAlign:'center',color:'#64748b'}}>{loading?'Loading existing Import shipments…':'No Import MAWB found.'}</td></tr>}
           </tbody>
           {filtered.length>0&&<tfoot><tr style={{background:'#eaf1fd',fontWeight:900}}>
             <td colSpan={5} style={cell}>TOTAL • {filtered.length} MAWB rows / physical parts</td>
@@ -413,6 +419,7 @@ export default function ImportProfitSheet(){
             <td style={{...cell,fontWeight:900,color:totals.grossProfit<0?'#b91c1c':'#14804b',background:'#f0fdf4'}} title="Gross Profit summed over completed rows only: Profit + Protein/Clothes Deduction">{totals.completed?displayMoney(totals.grossProfit):'—'}</td>
             <td style={cell}>{expenseMoney(filtered.reduce((total,row)=>total+(row.expensePaise??0),0))}</td>
             <td style={cell} title="Sum of rows with both charges available">{displayMoney(totals.mayaviExpense)}</td>
+            <td style={cell} title="Sum of differences for rows with both expenses">{expenseMoney(totals.differencePaise)}</td>
           </tr></tfoot>}
         </table>
       </div>
