@@ -192,7 +192,7 @@ export async function POST(request){
       if(incomingAwb.startsWith('160-'))rowForSave=guardCathayFinalArrival(rowForSave);
       // Import part-load decisions belong to each physical movement; tracking
       // refreshes must never copy the first part's flags to all other parts.
-      const supportsPartCustoms=['065','098','176','312','229'].some(p=>incomingAwb.startsWith(p));
+      const supportsPartCustoms=incomingAwb.startsWith('141')||['065','098','176','312','229'].some(p=>incomingAwb.startsWith(p));
       if(supportsPartCustoms&&(!Array.isArray(rowForSave.partShipments)||!rowForSave.partShipments.length)
          &&Array.isArray(existingRow?.data?.partShipments)&&existingRow.data.partShipments.length>=2){
         rowForSave.partShipments=existingRow.data.partShipments;
@@ -295,6 +295,16 @@ export async function POST(request){
             'duplicateCount',COALESCE((mayavi_shipments.data->>'duplicateCount')::integer,0),
             'duplicateAlertAt',COALESCE(mayavi_shipments.data->>'duplicateAlertAt','')
           )) || CASE
+            WHEN LEFT(EXCLUDED.awb,3)='141' AND (
+              (mayavi_shipments.data->>'arrivalIsActual'='true' AND COALESCE(mayavi_shipments.data->>'arrivalTime','')<>''
+                AND (EXCLUDED.data->>'arrivalIsActual' IS DISTINCT FROM 'true'
+                  OR COALESCE(EXCLUDED.data->>'arrivalTime','')='' OR COALESCE(EXCLUDED.data->>'arrivalDate','')=''))
+              OR COALESCE(EXCLUDED.data->>'flydubaiLiveVerifiedAt','') < COALESCE(mayavi_shipments.data->>'flydubaiLiveVerifiedAt',''))
+            THEN (SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(mayavi_shipments.data)
+              WHERE key=ANY(ARRAY['arrivalDate','arrivalTime','arrivalIsActual','arrivalTimeZone','arrivalEstimate',
+                'arrivalVerifiedAbsent','arrivalTimeSource','mailTime','flightNo','destination','status','arrivalStation',
+                'bags','pieces','weight','masterPieces','masterWeight','arrivedPieces','remainingPieces','partShipments',
+                'partLoad','isPartLoad','flydubaiLiveVerifiedAt','flydubaiEvidence','weightSource']))
             WHEN LEFT(EXCLUDED.awb,3)='514' AND mayavi_shipments.data->>'arrivalIsActual'='true'
               AND (EXCLUDED.data->>'arrivalIsActual' IS DISTINCT FROM 'true'
                 OR COALESCE(EXCLUDED.data->>'arrivalDate','')=''
@@ -451,7 +461,7 @@ export async function PATCH(request){
     const kuwaitBulkMail=body?.operation==='kuwaitMasterMail';
     const kuwaitBulkCustoms=body?.operation==='kuwaitMasterCustoms';
     const kuwaitBulk=kuwaitBulkMail||kuwaitBulkCustoms;
-    const supportedPart=Boolean(awb&&['065','072','098','176','312','229'].some(prefix=>awb.startsWith(prefix)));
+    const supportedPart=Boolean(awb&&(awb.startsWith('141')||['065','072','098','176','312','229'].some(prefix=>awb.startsWith(prefix))));
     if(!awb||partKey.length>256||(
         kuwaitBulk
           ? (!awb.startsWith('229')||Boolean(partKey)||
@@ -528,7 +538,7 @@ export async function PATCH(request){
         }
         if(partCustoms){
           if(withoutMailYes)return Response.json({ok:false,error:'Please select Mail YES for this part before Customs Clear.'},{status:409});
-          const saudiaSingle=awb.startsWith('065')&&updated.partShipments.length===1&&
+          const saudiaSingle=(awb.startsWith('065')||awb.startsWith('141'))&&updated.partShipments.length===1&&
             (updated.partLoad===true||updated.isPartLoad===true);
           if(updated.partShipments.length<2&&!saudiaSingle)
             return Response.json({ok:false,error:'This is not a split shipment.'},{status:409});

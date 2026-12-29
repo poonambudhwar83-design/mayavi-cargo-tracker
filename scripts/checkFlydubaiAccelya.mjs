@@ -184,3 +184,44 @@ assert.equal(masterOverride?.pieces,'30',
 assert.equal(masterOverride?.masterPieces,'30');
 
 console.log('Flydubai Accelya parsing regression passed: AWB match, no false success from prefilled search, weight/pieces.');
+
+import { flydubaiOrder, mergeFlydubaiArrival } from '../lib/flydubaiArrival.js';
+import { activeAirlineCandidates } from '../lib/activeAirlineCron.js';
+
+const rendered=parseFlydubaiText([timeline,'ARR','DEL, 1:17 AM,','Oct 18, 2026',
+  'Arrived at DEL on Flight FZ-3097, 18 Oct 2026, DWC-DEL','78 Pieces',
+  'Received at DEL from Flight No. FZ-3097, 18 Oct 2026, DWC-DEL'].join('\n'),[],awb);
+assert.equal(rendered.arrivalTime,'01:17');
+const quantity=piece=>({piece,weight:{unit:{code:'K'},value:piece*10}});
+const event=(number,piece,actual)=>({code:{code:'ARR'},station:{code:'DEL'},
+  statusData:{quantity:quantity(piece),itinerary:{offPoint:{code:'DEL'},
+    transportInfo:{carrier:'FZ',number},departureDateTimeLocal:{schedule:'2026-10-17 20:00:00'},
+    arrivalDateTimeLocal:{actual,schedule:'2026-10-18 03:15:00'}}}});
+const order=(...milestone)=>({data:{orderItems:{orderItem:[{
+  productInfo:{airCapacity:{documentInfo:{documentType:'AWB',documentPrefix:'141',documentNumber:awb.slice(4)},
+    destination:{code:'DEL'},cargoInfo:{quantityInfo:[quantity(78)]}}},
+  fulfillmentInfo:{serviceInfo:{milestone}}
+}]}}});
+const full=event('3001',78,'2026-10-18 01:17:00');
+assert.equal(flydubaiOrder({...parsed,mawb:'141-11111111'},order(full)),null);
+const live=mergeFlydubaiArrival({},flydubaiOrder(parsed,order(full)));
+assert.equal(live.arrivalTime,'01:17');
+assert.equal(live.mailTime,'2026-10-17 19:17');
+assert.equal(live.weight,'780');
+assert.equal(mergeFlydubaiArrival(live,parsed).arrivalTime,'01:17');
+assert.equal(mergeFlydubaiArrival(live,arrivalWithoutClock).mailTime,live.mailTime);
+const one=event('3001',30,'2026-10-18 01:17:00');
+const two=event('3002',48,'2026-10-18 03:45:00');
+two.statusData.itinerary.arrivalDateTimeUTC={actual:'2026-10-17 22:15:00'};
+const partial=mergeFlydubaiArrival({},flydubaiOrder(parsed,order(one,one)));
+assert.equal(partial.arrivalIsActual,false);
+assert.equal(partial.remainingPieces,'48');
+assert.equal(partial.mailTime,'');
+partial.partShipments[0].mailSent=true;
+const all=mergeFlydubaiArrival(partial,flydubaiOrder(parsed,order(two,one,one)));
+assert.equal(all.arrivalTime,'03:45');
+assert.deepEqual(all.partShipments.map(p=>[p.pieces,p.weight,p.mailTime,!!p.mailSent]),
+  [['30','300','2026-10-17 19:17',true],['48','480','2026-10-17 21:45',false]]);
+assert.equal(mergeFlydubaiArrival(all,partial).arrivalTime,'03:45');
+assert.equal(activeAirlineCandidates([{awb,data:live},{awb:'14111111111',data:{customsCleared:true,
+  customsClearedAt:'2026-10-18T00:00:00Z'}}],new Date('2026-10-18T01:00:00Z')).length,2);

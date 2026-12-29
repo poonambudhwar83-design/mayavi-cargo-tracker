@@ -47,7 +47,7 @@ async function refreshOne(sql,row,origin,internalKey,timeoutMs){
     reason=String(e?.message||e).slice(0,250);
   }
   const movement=result?.ok===true? safeAirlineMovementPatch(row.data||{},result.shipment||{}):null;
-  const verified=Boolean(result?.ok&&(movement||managedCarrier(awb)&&result.serverSaved===true));
+  const verified=Boolean(result?.ok&&(!awb.startsWith('141')||result.serverSaved===true)&&(movement||managedCarrier(awb)&&result.serverSaved===true));
   const patch={
     backendAutoRefresh:true,
     backendCronAttemptAt:checkedAt,

@@ -48,7 +48,7 @@ const locked = Object.freeze({
   'lib/emiratesSimple2.js':'1c92f80bd54f6cbdf63bfd6df79079011b990634',
   'lib/etihad.js':'83f658056460a05ae30905612bbbbf8da6fc5f16',
   'lib/etihadAlternate.js':'c687d030992d8907f65ae9efe02fa0f8548926c8',
-  'lib/flydubai.js':'139a293f23bfccd69f65a51b1a3b6216c00b2692',
+  'lib/flydubai.js':'53443d5a067deec5ca95dbeb3f6342f019ecb743',
   'lib/gulfAir.js':'2916c98456cb114cbda50decadf85091cffe30e8',
   'lib/gulfAirChampHistory.js':'8e8c6e6b1d4e00aa8124107e2ff22998a6994219',
   'lib/gulfAirDiagnostics.js':'996afcfc0758d310182069983b9ec090abae46eb',

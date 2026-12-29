@@ -100,12 +100,7 @@ function decorateTiming(existing={},incoming={}){
   const scheduledArrivalDate=clearUnverifiedEta?'':(incoming.scheduledArrivalDate||existing.scheduledArrivalDate||(mawb.startsWith('369-')?'':incoming.arrivalDate||existing.arrivalDate)||'');
   const scheduledArrivalTime=clearUnverifiedEta?'':(incoming.scheduledArrivalTime||existing.scheduledArrivalTime||(mawb.startsWith('369-')?'':incoming.arrivalTime||existing.arrivalTime)||'');
   const arrivalDate=clearArrival?'':(incoming.arrivalDate||existing.arrivalDate||'');
-  // Flydubai may confirm final RCF without an actual clock: never carry the
-  // previous ETA into the actual arrival-time cell.
-  const flydubaiActualWithoutClock=mawb.startsWith('141-')
-    &&incoming.flydubaiEvidence?.finalArrivalConfirmed===true
-    &&incoming.arrivalIsActual===true&&!incoming.arrivalTime;
-  const arrivalTime=(clearArrival||flydubaiActualWithoutClock)?'':(incoming.arrivalTime||existing.arrivalTime||'');
+  const arrivalTime=clearArrival?'':(incoming.arrivalTime||existing.arrivalTime||'');
   const incomingActualKnown=Object.prototype.hasOwnProperty.call(incoming,'arrivalIsActual');
   const arrivalIsActual=clearArrival?false:(incomingActualKnown?incoming.arrivalIsActual===true:existing.arrivalIsActual===true);
   const planned=dateTimeValue(scheduledArrivalDate,scheduledArrivalTime),current=dateTimeValue(arrivalDate,arrivalTime);
@@ -213,6 +208,11 @@ export async function GET(request){
       trackError=e?.message||String(e);
     }
 
+    // FZ /api/track owns the versioned save. Never replay the pre-fetch snapshot.
+    if(mawb.startsWith('141-')){
+      return {mawb,status:track?.shipment?.status||existing.status,shipmentType:existing.shipmentType,
+        trackingSucceeded:Boolean(track?.ok&&track.serverSaved),trackingAttempts:trackAttempts,saveAttempts:0};
+    }
     let next;
     if(track?.ok&&track.shipment){
       next=decorateTiming(existing,{...(mawb.startsWith('369-')?atlasMovement(existing,track.shipment):track.shipment),mawb,shipmentType:shipmentTypeOf(existing.shipmentType),clientName:existing.clientName||existing.client||'',enteredBy:existing.enteredBy||'',enteredByUsername:existing.enteredByUsername||'',enteredAt:existing.enteredAt||'',mailSent:existing.mailSent===true,lastChecked:new Date().toISOString(),trackingError:'',manualHint:'',backendAutoRefresh:true,backendAutoRefreshAttempts:trackAttempts||1,backendOcrUsed:Boolean(track.screenshotOcrUsed),backendScreenshotCaptured:Boolean(track.screenshotCaptured)});

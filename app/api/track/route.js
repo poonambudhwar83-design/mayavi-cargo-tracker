@@ -29,6 +29,7 @@ import { reconcileAirIndiaPartLoads } from '../../../lib/airIndiaPartLoads.js';
 import { trackAirArabia } from '../../../lib/airArabia.js';
 import { trackAirArabiaGuest } from '../../../lib/airArabiaTrackingOne.js';
 import { trackOman } from '../../../lib/oman.js';
+import { mergeFlydubaiArrival } from '../../../lib/flydubaiArrival.js';
 import { trackFlydubai } from '../../../lib/flydubai.js';
 import { trackKuwait } from '../../../lib/kuwait.js';
 import { kuwaitPartLoadFromActivity } from '../../../lib/kuwaitPartLoads.js';
@@ -154,7 +155,7 @@ async function britishWeightOnly(mawb){
 }
 
 async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSnapshot=null,airFranceCargo={}){
-  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('125-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('141-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
+  if(!(mawb.startsWith('072-')||mawb.startsWith('065-')||mawb.startsWith('071-')||mawb.startsWith('074-')||mawb.startsWith('160-')||mawb.startsWith('098-')||mawb.startsWith('125-')||mawb.startsWith('157-')||mawb.startsWith('232-')||mawb.startsWith('235-')||mawb.startsWith('312-')||mawb.startsWith('607-')||mawb.startsWith('932-')||mawb.startsWith('738-')||mawb.startsWith('807-')||mawb.startsWith('229-')||mawb.startsWith('900-')||mawb.startsWith('910-')||mawb.startsWith('057-')||mawb.startsWith('514-')))return{saved:false,skipped:true};
   const url=trackingDbUrl();if(!url)return{saved:false,reason:'NO_DATABASE_URL'};
   const awb=String(mawb).replace(/\D/g,'');
   const sql=neon(url);
@@ -215,19 +216,6 @@ async function persistAirIndiaVirginResult(mawb,shipment={},expectedAirFranceSna
       patch.arrivalDate=tracked.scheduledArrivalDate;patch.arrivalTime=tracked.scheduledArrivalTime;
       patch.arrivalTimeZone=tracked.scheduledArrivalTimeZone||'IST';patch.arrivalVerifiedAbsent=false;patch.arrivalIsActual=false;
     }
-  }
-  // Flydubai: do not retain an old, unverified gross weight after successful
-  // AWB-matched live tracking. Await Show Details or complete RCF master kg.
-  // This deliberately affects prefix 141 only; operator flags are untouched.
-  if(mawb.startsWith('141-')&&tracked.flydubaiLiveVerifiedAt&&!tracked.weightSource){
-    patch.weight='';
-    patch.masterWeight='';
-    patch.weightSource='';
-  }
-  // FZ only: a confirmed final cargo RCF may omit the actual clock.
-  // Clear the old ETA rather than mislabelling it as the actual arrival time.
-  if(mawb.startsWith('141-')&&tracked.flydubaiEvidence?.finalArrivalConfirmed===true&&!tracked.arrivalTime){
-    patch.arrivalTime='';
   }
   if(clearStaleArrival){
     patch.arrivalDate='';
@@ -1652,7 +1640,7 @@ async function handle(mawb,fallback={},officialOnly=false){
   // specific FZ flight/date even when Accelya omits Expected Arrival.
   // Resolve its route-matched timetable without treating flight ETA as cargo ARR.
   if(flydubaiFastPath&&direct?.flydubaiLiveVerifiedAt&&
-      direct.arrivalIsActual!==true&&!direct.arrivalTime&&
+      direct.arrivalIsActual!==true&&!direct.partLoad&&!direct.arrivalTime&&
       /^FZ\d{2,4}[A-Z]?$/i.test(String(direct.finalFlightNo||direct.flightNo||''))){
     const expectedDate=direct.scheduledArrivalDate||direct.arrivalDate||'';
     const expectedDestination=String(direct.finalFlightDestination||direct.destination||'').toUpperCase();
@@ -2030,7 +2018,21 @@ async function handle(mawb,fallback={},officialOnly=false){
       : (concrete(shipment)||(verifiedStatus&&(ocr?.statusEvidence==='strong'||statusRank(shipment.status)>=5||directOcr||directScreenshot||Boolean(browser)||Boolean(direct))));
   if(hasUseful){
     let serverSaved=false;
-    if(mawb.startsWith('176-')){
+    if(flydubaiFastPath){
+      const url=trackingDbUrl();
+      const sql=url?neon(url):null;
+      const awb=mawb.replace(/\D/g,'');
+      const [current]=sql?await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb}`:[];
+      shipment=mergeFlydubaiArrival(current?.data||fallback||{},shipment);
+      if(current){
+        const patch={...shipment,lastChecked:new Date().toISOString(),trackingError:'',manualHint:''};
+        const updated=await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(patch)}::jsonb,
+          version=version+1,updated_at=now(),tracking_checked_at=now()
+          WHERE awb=${awb} AND version=${current.version} RETURNING awb`;
+        if(!updated.length)return Response.json({ok:false,trackingError:'Flydubai master changed during refresh'},{status:409});
+        serverSaved=true;
+      }
+    }else if(mawb.startsWith('176-')){
       try{
         const save=await persistEmiratesLiveResult(mawb,shipment,
           directResult?.ok===true&&directResult?.debug?.awbMatched===true);
