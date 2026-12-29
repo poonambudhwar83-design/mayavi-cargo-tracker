@@ -225,3 +225,8 @@ assert.deepEqual(all.partShipments.map(p=>[p.pieces,p.weight,p.mailTime,!!p.mail
 assert.equal(mergeFlydubaiArrival(all,partial).arrivalTime,'03:45');
 assert.equal(activeAirlineCandidates([{awb,data:live},{awb:'14111111111',data:{customsCleared:true,
   customsClearedAt:'2026-10-18T00:00:00Z'}}],new Date('2026-10-18T01:00:00Z')).length,2);
+const archived=awb=>({awb,data:{customsCleared:true,customsClearedAt:'2026-09-01T00:00:00Z'}});
+const due=activeAirlineCandidates([archived('14111111111'),archived('14122222222'),
+  archived('17611111111')],new Date('2026-10-18T01:00:00Z'));
+assert.deepEqual(due.map(r=>r.awb),['14111111111']);
+assert.equal(mergeFlydubaiArrival(live,partial).partShipments.length,0);
