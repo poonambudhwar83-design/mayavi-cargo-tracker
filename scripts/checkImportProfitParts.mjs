@@ -201,7 +201,7 @@ assert.ok(profitUi.includes("['S.No.','MAWB','Arrival Date','Client','Goods'"));
 assert.ok(profitUi.includes("const columns=['MAWB','Arrival Date','Client','Goods'"));
 assert.ok(profitUi.includes("return [row.mawb,row.arrivalDate||'',row.clientName"));
 assert.ok(!profitUi.includes("'Part / Register'"));
-assert.ok(profitUi.includes('colSpan={23}'),'23 Import Profit columns including Arrival Date, 15% and Gross Profit');
+assert.ok(profitUi.includes('colSpan={24}'),'24 Import Profit columns including Arrival Date, 15%, Gross Profit and Total Expense');
 assert.ok(profitUi.includes('colSpan={5}'));
 assert.ok(profitUi.includes('function compareByArrival(a,b,today)'));
 assert.ok(profitUi.includes('const today=todayInIndia();'));
@@ -321,7 +321,7 @@ assert.ok(profitUi.includes("const grossProfit=importGrossProfit(profit,proteinD
 assert.ok(profitUi.includes("'Gross Profit (₹)'"),'Gross Profit must appear in table');
 assert.ok(profitUi.includes("'Gross Profit (Profit + Protein/Clothes Deduction)'"),
   'Gross Profit must appear in CSV');
-assert.ok(profitUi.includes("n.averageWeightPerBag,n.grossProfit];"),
+assert.ok(profitUi.includes("n.averageWeightPerBag,n.grossProfit,row.expensePaise"),
   'Gross Profit must be the LAST CSV column');
 assert.ok(profitUi.includes('displayMoney(n.grossProfit)'),'Display physical part Gross Profit');
 assert.ok(profitUi.includes('grossProfit+=n.grossProfit'),'Footer must sum calculated Gross Profit');
