@@ -79,3 +79,30 @@ assert.equal(ledgerData.entries.size,1);
 assert.equal(ledgerData.entries.get('09812345678').paise,5410000);
 assert.equal(ledgerData.entries.get('09812345678').units,5000000);
 console.log('Import expense workbook and allocation tests passed');
+
+const days=shipment('06512345678',2450,[1271,1179]);
+days.data.partShipments.forEach((part,i)=>Object.assign(part,{
+  arrivalIsActual:true,status:'ARRIVED',arrivalDate:i?'2026-12-23':'2026-12-21'
+}));
+function allocateDays(...lines){
+  const page=new ExcelJS.Workbook().addWorksheet('Ledger');
+  page.addRow(['MAWB','kg','Total expense ₹']);
+  for(const line of lines)page.addRow([days.awb,...line]);
+  return planExpenses(readExpenses([page]),[days],physicalImportProfitRows);
+}
+const oneDay=allocateDays([1179,1234.56],[1179,1234.56]);
+assert.equal(oneDay.summary.parts,1);
+assert.equal(oneDay.summary.duplicates,1);
+assert.equal(oneDay.summary.mismatches.length,0);
+assert.equal(oneDay.updates[0].partial,true);
+assert.deepEqual(oneDay.updates[0].amounts,{'06512345678::P1':123456});
+const twoDays=allocateDays([1271,3500],[1179,2400]);
+assert.equal(twoDays.summary.masters,1);
+assert.equal(twoDays.summary.allocated,590000);
+assert.deepEqual(twoDays.updates[0].amounts,{'06512345678::P0':350000,'06512345678::P1':240000});
+assert.equal(allocateDays([2450,24500],[1179,2400]).updates.length,0);
+assert.equal(allocateDays([1178,1000]).summary.unallocated,100000);
+assert.equal(allocateDays([2450,24500]).summary.parts,2);
+days.data.partShipments[0].weight=1179;
+assert.equal(allocateDays([1179,2400]).updates.length,0);
+console.log('Different-day expense tests passed');

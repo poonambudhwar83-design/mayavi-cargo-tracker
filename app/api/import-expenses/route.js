@@ -50,10 +50,10 @@ export async function POST(request){
       await sql`CREATE TABLE IF NOT EXISTS mayavi_import_expenses(
         awb text PRIMARY KEY REFERENCES mayavi_shipments(awb) ON DELETE CASCADE,
         amounts jsonb NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),updated_by text NOT NULL)`;
-      // Replace the complete part map per master, atomically, only on a current snapshot.
+      // Merge individual part uploads under the row lock. Master uploads replace the map.
       const saved=await sql`WITH input AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(updates)}::jsonb)
-          AS i(awb text,version integer,amounts jsonb)
+          AS i(awb text,version integer,amounts jsonb,partial boolean)
       ), checked AS MATERIALIZED (
         SELECT s.awb,i.amounts FROM mayavi_shipments s JOIN input i USING(awb,version)
         WHERE COALESCE(s.data->>'shipmentType','IMPORT')='IMPORT'
@@ -62,7 +62,10 @@ export async function POST(request){
       INSERT INTO mayavi_import_expenses(awb,amounts,updated_by)
       SELECT awb,amounts,${user.username||'admin'} FROM checked
       WHERE (SELECT count(*) FROM checked)=(SELECT count(*) FROM input)
-      ON CONFLICT(awb) DO UPDATE SET amounts=EXCLUDED.amounts,
+      ON CONFLICT(awb) DO UPDATE SET amounts=CASE
+          WHEN (SELECT i.partial FROM input i WHERE i.awb=EXCLUDED.awb)
+          THEN (mayavi_import_expenses.amounts - EXCLUDED.awb) || EXCLUDED.amounts
+          ELSE EXCLUDED.amounts END,
         updated_at=now(),updated_by=EXCLUDED.updated_by RETURNING awb`;
       if(saved.length!==updates.length)return reply({error:'Shipments changed. No expenses saved. Please upload again.'},409);
     }

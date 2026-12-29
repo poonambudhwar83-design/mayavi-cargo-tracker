@@ -75,6 +75,7 @@ export default function ExpenseUpload({expenses}){
         }).map(([name,value])=><div key={name}><dt>{name}</dt><dd style={{margin:0,fontWeight:800}}>{value}</dd></div>)}
       </dl>
       <div style={{maxHeight:230,overflow:'auto',color:'#903700'}}>
+        {s.blankExpenses>0&&<p>Blank expenses ignored · {s.blankExpenses}</p>}
         {s.duplicates>0&&<p>Identical duplicate rows ignored · {s.duplicates}</p>}
         {s.unmatched.length>0&&<p><b>Unmatched Masters</b> {s.unmatched.join(', ')}</p>}
         {s.mismatches.length>0&&<div><b>Weight mismatches</b>{s.mismatches.map(m=><div key={m}>{m}</div>)}</div>}
