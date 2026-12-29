@@ -1,5 +1,5 @@
 import {neon} from '@neondatabase/serverless';
-import ExcelJS from 'exceljs';
+import {loadExpenseWorkbook} from '../../../lib/expenseWorkbook.mjs';
 import JSZip from 'jszip';
 import {readSession} from '../../../lib/mayaviAuth.js';
 import {physicalImportProfitRows} from '../../../lib/importProfitPhysicalRows.js';
@@ -37,8 +37,7 @@ export async function POST(request){
     if(!zip.file('xl/workbook.xml')||files.length>1000||
        files.reduce((total,f)=>total+(f._data?.uncompressedSize||0),0)>32000000)
       return reply({error:'Invalid or oversized Excel workbook.'},400);
-    const workbook=new ExcelJS.Workbook();
-    await workbook.xlsx.load(bytes);
+    const workbook=await loadExpenseWorkbook(bytes,zip);
     parsed=readExpenses(workbook.worksheets);
   }catch(error){return reply({error:error.message||'Cannot read this .xlsx workbook.'},400)}
   try{
