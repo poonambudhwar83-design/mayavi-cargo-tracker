@@ -98,7 +98,7 @@ function figures(row={}){
   // Reporting only. Both components are already included in total cost.
   const mayaviExpense=goodsCharge===null?null:Math.round((driverExpense+goodsCharge)*100)/100;
   const differencePaise=row.expensePaise==null||mayaviExpense===null
-    ?null:row.expensePaise-Math.round(mayaviExpense*100);
+    ?null:Math.round(mayaviExpense*100)-row.expensePaise;
   // Total Cost includes genuine freight, duty, handling, driver and goods
   // expenses, but NO extra 15% Goods Charge for any goods or client.
   const totalCost=importTotalCost({duty,eici,driverExpense,goodsCharge,freightCharge,proteinDeduction,siibDeduction});
@@ -405,7 +405,7 @@ export default function ImportProfitSheet(){
                 <td style={{...cell,fontWeight:900,color:n.grossProfit===null?'#64748b':n.grossProfit<0?'#b91c1c':'#14804b',background:'#f0fdf4'}} title="Gross Profit = existing Profit + Protein handling deduction + Clothes SIIB deduction. Only these two deductions are added back.">{displayMoney(n.grossProfit)}</td>
                 <td style={cell}>{expenseMoney(row.expensePaise)}</td>
                 <td style={{...cell,fontWeight:800}} title="Driver Expense + Goods Charge">{displayMoney(n.mayaviExpense)}</td>
-                <td style={{...cell,fontWeight:800}} title="Total Expense − Mayavi Expense">{expenseMoney(n.differencePaise)}</td>
+                <td style={{...cell,fontWeight:800}} title="Mayavi Expense − Total Expense">{expenseMoney(n.differencePaise)}</td>
                 <td style={{...cell,fontWeight:900,color:n.netPnlPaise<0?'#b91c1c':'#167144'}} title={n.differencePaise===null?'Missing Difference counts as ₹0':'Profit + Difference'}>{expenseMoney(n.netPnlPaise)}</td>
               </tr>
             })}

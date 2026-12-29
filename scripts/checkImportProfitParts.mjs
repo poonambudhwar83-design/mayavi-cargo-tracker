@@ -344,3 +344,4 @@ assert.match(profitUi,/netPnlPaise=profit===null\s*\?null:/);
 assert.ok(profitUi.includes("'Difference','Net P&L']"));
 assert.ok(profitUi.includes('expenseMoney(n.netPnlPaise)'));
 assert.equal(profitUi.split('expenseMoney(totals.netPnlPaise)').length-1,2);
+assert.ok(profitUi.includes("Math.round(mayaviExpense*100)-row.expensePaise"),"Subtract Total Expense from Mayavi Expense in paise");
