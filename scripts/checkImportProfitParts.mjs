@@ -339,7 +339,8 @@ assert.equal(importHHGoodsChargePerBag('DXB','Priyanka'),340);
 assert.equal(importGoodsCharge15Percent(4*importHHGoodsChargePerBag('CMB'),1500),900);
 assert.ok(profitUi.includes('importHHGoodsChargePerBag(origin)'));
 
-assert.ok(profitUi.includes("Math.round(profit*100)+differencePaise"));
+assert.ok(profitUi.includes("Math.round(profit*100)+(differencePaise??0)"));
+assert.match(profitUi,/netPnlPaise=profit===null\s*\?null:/);
 assert.ok(profitUi.includes("'Difference','Net P&L']"));
 assert.ok(profitUi.includes('expenseMoney(n.netPnlPaise)'));
 assert.equal(profitUi.split('expenseMoney(totals.netPnlPaise)').length-1,2);

@@ -108,8 +108,8 @@ function figures(row={}){
   // Re-add only the Protein/Clothes deductions already included in net Profit.
   // Origin freight, 15% Goods Charge reporting and all other cost rules are unchanged.
   const grossProfit=importGrossProfit(profit,proteinDeduction,siibDeduction);
-  const netPnlPaise=profit===null||differencePaise===null
-    ?null:Math.round(profit*100)+differencePaise;
+  const netPnlPaise=profit===null
+    ?null:Math.round(profit*100)+(differencePaise??0);
   const profitPerKg=profit===null||kg===null||kg<=0?null:profit/kg;
   return {kg,excessWeight,excessProfit,baseProfit,bags,averageWeightPerBag,duty,rate,eici,goodsCharge,goodsCharge15Percent,chargePerBag,totalCost,dutyPerKg,proteinDeduction,freightRegion,freightRate,freightCharge,dxbFreightDeduction,usaFreightDeduction,canadaFreightDeduction,germanyFreightDeduction,siibDeduction,driverExpense,profit,profitPerKg,grossProfit,mayaviExpense,differencePaise,netPnlPaise};
 }
@@ -231,7 +231,7 @@ export default function ImportProfitSheet(){
     return results;
   },[rows,drafts,search,clientFilter,goodsFilter,rateSort,expenses.amounts]);
   const totals=useMemo(()=>{
-    let differencePaise=null,netPnlPaise=null,netPnlCount=0;
+    let differencePaise=null,netPnlPaise=null,netPnlCount=0,missingDifferenceCount=0;
     let mayaviPaise=0,knownMayavi=0;
     let bags=0,weight=0,excessWeight=0,excessProfit=0,duty=0,eici=0,goodsCharge=0,goodsCharge15Percent=0,proteinClothesDeduction=0,cost=0,driverExpense=0,profit=0,grossProfit=0,completed=0,dutyKnown=0,rateSum=0,rateKnown=0,dutyPerKgSum=0,dutyPerKgKnown=0,completedWeight=0,averageWeightTotal=0,averageBagsTotal=0;
     for(const row of filtered){
@@ -253,12 +253,13 @@ export default function ImportProfitSheet(){
       if(n.netPnlPaise!==null){
         netPnlPaise=(netPnlPaise??0)+n.netPnlPaise;
         netPnlCount++;
+        if(n.differencePaise===null)missingDifferenceCount++;
       }
       if(n.differencePaise!==null)differencePaise=(differencePaise??0)+n.differencePaise;
       if(n.mayaviExpense!==null){mayaviPaise+=Math.round(n.mayaviExpense*100);knownMayavi++}
       if(n.profitPerKg!==null){profit+=n.profit;grossProfit+=n.grossProfit;completedWeight+=n.kg;completed++}
     }
-    return {netPnlPaise,netPnlCount,differencePaise,mayaviExpense:knownMayavi?mayaviPaise/100:null,bags,weight,excessWeight,excessProfit,duty,eici,goodsCharge,goodsCharge15Percent,proteinClothesDeduction,cost,driverExpense,profit,grossProfit,completed,dutyKnown,rateSum,rateKnown,dutyPerKgSum,dutyPerKgKnown,completedWeight,averageWeightPerBag:averageBagsTotal>0?averageWeightTotal/averageBagsTotal:null};
+    return {netPnlPaise,netPnlCount,missingDifferenceCount,differencePaise,mayaviExpense:knownMayavi?mayaviPaise/100:null,bags,weight,excessWeight,excessProfit,duty,eici,goodsCharge,goodsCharge15Percent,proteinClothesDeduction,cost,driverExpense,profit,grossProfit,completed,dutyKnown,rateSum,rateKnown,dutyPerKgSum,dutyPerKgKnown,completedWeight,averageWeightPerBag:averageBagsTotal>0?averageWeightTotal/averageBagsTotal:null};
   },[filtered]);
   return <main style={{padding:'20px clamp(12px,3vw,32px)',background:'#f5f8fc',minHeight:'75vh',color:'#122139'}}>
     <div style={{maxWidth:1650,margin:'auto'}}>
@@ -282,7 +283,8 @@ export default function ImportProfitSheet(){
         <div style={{...summaryCard,borderLeft:'4px solid #1952a5'}} title="Profit + Difference">
           <small>TOTAL NET P&amp;L</small>
           <div style={{fontSize:23,fontWeight:900,color:totals.netPnlPaise<0?'#b91c1c':'#167144'}}>{expenseMoney(totals.netPnlPaise)}</div>
-          <small>{totals.netPnlCount} of {filtered.length} entries with Profit and Difference</small>
+          <small>{totals.netPnlCount} of {filtered.length} entries with Profit</small>
+          {totals.missingDifferenceCount>0&&<small style={{display:'block',marginTop:4,color:'#52657f'}}>Missing Difference counted as ₹0 for {totals.missingDifferenceCount} {totals.missingDifferenceCount===1?'entry':'entries'}</small>}
         </div>
       </div>
       <div style={{display:'flex',flexWrap:'wrap',gap:12,justifyContent:'space-between',alignItems:'center',margin:'18px 0 12px'}}>
@@ -404,7 +406,7 @@ export default function ImportProfitSheet(){
                 <td style={cell}>{expenseMoney(row.expensePaise)}</td>
                 <td style={{...cell,fontWeight:800}} title="Driver Expense + Goods Charge">{displayMoney(n.mayaviExpense)}</td>
                 <td style={{...cell,fontWeight:800}} title="Total Expense − Mayavi Expense">{expenseMoney(n.differencePaise)}</td>
-                <td style={{...cell,fontWeight:900,color:n.netPnlPaise<0?'#b91c1c':'#167144'}} title="Profit + Difference">{expenseMoney(n.netPnlPaise)}</td>
+                <td style={{...cell,fontWeight:900,color:n.netPnlPaise<0?'#b91c1c':'#167144'}} title={n.differencePaise===null?'Missing Difference counts as ₹0':'Profit + Difference'}>{expenseMoney(n.netPnlPaise)}</td>
               </tr>
             })}
             {!filtered.length&&<tr><td colSpan={27} style={{padding:28,textAlign:'center',color:'#64748b'}}>{loading?'Loading existing Import shipments…':'No Import MAWB found.'}</td></tr>}
@@ -432,7 +434,7 @@ export default function ImportProfitSheet(){
             <td style={cell}>{expenseMoney(filtered.reduce((total,row)=>total+(row.expensePaise??0),0))}</td>
             <td style={cell} title="Sum of rows with both charges available">{displayMoney(totals.mayaviExpense)}</td>
             <td style={cell} title="Sum of differences for rows with both expenses">{expenseMoney(totals.differencePaise)}</td>
-            <td style={{...cell,color:totals.netPnlPaise<0?'#b91c1c':'#167144'}} title="Total for rows with Profit and Difference">{expenseMoney(totals.netPnlPaise)}</td>
+            <td style={{...cell,color:totals.netPnlPaise<0?'#b91c1c':'#167144'}} title="Total for rows with Profit. Missing Difference counts as ₹0.">{expenseMoney(totals.netPnlPaise)}</td>
           </tr></tfoot>}
         </table>
       </div>
