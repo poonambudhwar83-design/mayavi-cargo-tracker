@@ -56,6 +56,18 @@ async function refreshOne(sql,row,origin,internalKey,timeoutMs){
     backendCronError:verified?'':(reason||'Airline returned no verified movement')
   };
   if(managedCarrier(awb))patch.carrierFailures=verified?0:Math.min(3,(Number(row.data?.carrierFailures)||0)+1);
+  if(/^(125|176)/.test(awb)){
+    // Record the latest failure without overwriting a newer manual refresh.
+    // A successful adapter write has its own version guard and clears errors.
+    if(!verified){
+      delete patch.backendCronVerifiedAt;
+      patch.trackingError=patch.backendCronError;
+      await sql`UPDATE mayavi_shipments SET data=data||${JSON.stringify(patch)}::jsonb,
+        version=version+1,updated_at=now() WHERE awb=${awb} AND version=${row.version}`;
+      return {mawb,verified:false,serverSaved:false,error:patch.backendCronError};
+    }
+    patch.trackingError='';
+  }
   if(verified){
     // Dedicated airline adapters normally save their own verified movement.
     // The fallback covers adapters which return a valid result but do not save.
@@ -132,8 +144,15 @@ export async function GET(request){
       return supportedExportPrefixes.has(awb.slice(0,3))&&String(d.shipmentType||'').toUpperCase()==='EXPORT'
         &&exportAutoTrackingAllowed(d,now)&&!d.departureTime&&now.getTime()-checkedMs(row)>=60*60*1000;
     }).sort((a,b)=>checkedMs(a)-checkedMs(b)).slice(0,1);
+    // Reserve a slot for the oldest pending BA lookup. Dashboard reads and
+    // edits must not keep pushing the first server attempt into the future.
+    const baDue=all.filter(row=>/^125\d{8}$/.test(digits(row.awb))&&isActiveMaster(row.data||{})
+      &&(!row.data?.arrivalIsActual||row.data?.trackingError)
+      &&now.getTime()-(Date.parse(row.data?.backendCronAttemptAt)||0)>=20*60*1000)
+      .sort((a,b)=>(Date.parse(a.data?.backendCronAttemptAt)||0)-(Date.parse(b.data?.backendCronAttemptAt)||0))
+      .slice(0,1);
     const seen=new Set();
-    const selected=[...ekDue,...missingExport,...airFranceDue,...regular].filter(row=>{
+    const selected=[...ekDue,...missingExport,...airFranceDue,...baDue,...regular].filter(row=>{
       if(seen.has(row.awb))return false;
       seen.add(row.awb);return true;
     }).slice(0,BATCH_SIZE);

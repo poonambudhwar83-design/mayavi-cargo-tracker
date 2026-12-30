@@ -1040,6 +1040,10 @@ async function handle(mawb,fallback={},officialOnly=false){
   const apiResult=apiSettled.status==='fulfilled'?apiSettled.value:{ok:false,reason:apiSettled.reason?.message||'API FAILED'};
   const directResult=directSettled.status==='fulfilled'?directSettled.value:{ok:false,reason:directSettled.reason?.message||'DIRECT ADAPTER FAILED'};
   const browserResult=browserSettled.status==='fulfilled'?browserSettled.value:{ok:false,reason:browserSettled.reason?.message||'BROWSER FAILED'};
+  if((britishFastPath||mawb.startsWith('176-'))&&directResult?.notFound){
+    return Response.json({ok:false,mawb,notFound:true,trackingError:directResult.reason,
+      officialTracker:directResult.officialTracker},{status:404,headers:{'Cache-Control':'no-store'}});
+  }
   // CX only: Cathay can return an empty site shell or a terminal record
   // with no dated flight movement. Never overwrite a user's AWB-verified
   // snapshot with that incomplete response or imply that it is live.
@@ -1138,6 +1142,10 @@ async function handle(mawb,fallback={},officialOnly=false){
   const direct=directResult?.ok?directResult.shipment:null;
   if(managedCarrier(mawb)&&(!direct||direct.mawb!==mawb||!concrete(movementPatch(direct)))){
     return Response.json({ok:false,mawb,trackingError:directResult?.reason||'No AWB-matched live fields'},{status:503});
+  }
+  if(britishFastPath&&storedFallback.partShipments?.some(part=>
+    part.arrivalIsActual&&part.partId&&!direct?.partShipments?.some(live=>live.partId===part.partId))){
+    return Response.json({ok:false,mawb,trackingError:'IAG returned incomplete part history. Saved details retained.'},{status:503});
   }
   if(kuwaitFastPath&&direct){
     // Works for ALL Kuwait Airways 229 MAWBs, even when the cargo is booked

@@ -30,7 +30,7 @@ const locked = Object.freeze({
   'lib/atlasAir.js':'7f667d63b9da1f0e3a62401180b719087b79f963',
   'lib/atlasMovement.js':'e7f86f6ce00aa9048697d08207412dc905e87cf5',
   'lib/british.js':'e753b2daa08e76df3cf27f7f497e7e974c857ab3',
-  'lib/britishEntry.js':'bd6ee0c08f4f7a3f32a2e3724eed938cc3aef014',
+  'lib/britishEntry.js':'5e50b5eb84b58c7a1b2e4db7fca0fff99d85af61',
   'lib/britishEntryV2.js':'34c1a99c5021951a41d6101beaee2c45602c75c4',
   'lib/britishWeight.js':'c7a8b09b697d6e6faa5f006b331113367e44d8ba',
   'lib/cathay-browser-fallback.js':'52437c2be64395e710fd41952fd46b7725d7759f',

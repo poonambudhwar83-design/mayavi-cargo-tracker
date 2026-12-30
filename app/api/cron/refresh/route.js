@@ -135,6 +135,7 @@ async function fetchJsonWithRetry(url,options={},attempts=3,label='request'){
 
       lastError=data?.trackingError||data?.error||`${label} HTTP ${res.status}`;
       const retryable=res.status===408||res.status===425||res.status===429||res.status>=500;
+      if(data?.notFound&&/^Tracking (125|176)-/.test(label))return {res,data,attempt:i+1};
       if(!retryable||i===attempts-1)break;
     }catch(e){
       lastError=e?.message||String(e);
@@ -208,6 +209,13 @@ export async function GET(request){
       trackError=e?.message||String(e);
     }
 
+    // Active-airlines writes failure metadata against a version. Never
+    // re-save the pre-request snapshot after a failed BA or EK lookup.
+    if(/^(125|176)-/.test(mawb)&&!track?.ok){
+      return {mawb,status:existing.status,shipmentType:existing.shipmentType,
+        trackingSucceeded:false,trackingAttempts:trackAttempts,saveAttempts:0,
+        error:track?.trackingError||trackError};
+    }
     // FZ /api/track owns the versioned save. Never replay the pre-fetch snapshot.
     if(mawb.startsWith('141-')){
       return {mawb,status:track?.shipment?.status||existing.status,shipmentType:existing.shipmentType,
