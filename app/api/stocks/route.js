@@ -1,3 +1,4 @@
+import { upcomingExpiries } from '../../../lib/stockExpiries.mjs';
 import {completedCandleMomentum} from '../../../lib/stocksCandleMomentum.mjs';
 import { earlyEntryWatch } from '../../../lib/stocksMomentum.mjs';
 import { activeStockMarkets } from '../../../lib/stocksMarkets.mjs';
@@ -325,13 +326,13 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
  const historic=historicalRows?Promise.resolve(historicalRows):previousCandles(exchange,symbol,today);
  const sameDay=clock.hasSessionCandles?indexCandles(exchange,symbol,today+' 09:15:00',today+' '+clock.endTime):Promise.resolve(null);
  const cached=sql.query("SELECT expiry::text AS expiry,snapshot,captured_at FROM mayavi_market_watch_snapshots WHERE symbol=$1 AND ($2='' OR expiry::text=$2) ORDER BY captured_at DESC LIMIT 1",[symbol,expiryWanted]).catch(()=>[]);
- const datesJob=provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year});
+ const datesJob=upcomingExpiries(provider,exchange,symbol,today,expiryWanted);
  const [old,dayRows,stored,dates]=await Promise.allSettled([historic,sameDay,cached,datesJob]);
  const row=stored.status==='fulfilled'?stored.value?.[0]:null;
  const history=old.status==='fulfilled'?old.value:[],sessionRows=dayRows.status==='fulfilled'?cleanCandles(dayRows.value?.candles):[];
  const all=cleanCandles([...history,...(row?.snapshot?.candles||[]),...sessionRows]).filter(c=>Date.parse(c[0])+300000<=now);
  const last=all.at(-1),sessionDate=last?istDate(last[0]):null,candles=all.filter(c=>istDate(c[0])===sessionDate);
- const expiries=[...new Set((dates.status==='fulfilled'?dates.value?.expiries||[]:[]).filter(e=>typeof e==='string'&&e>=today))].sort();
+ const expiries=dates.status==='fulfilled'?dates.value:[];
  const requested=expiryWanted||expiries[0]||row?.expiry||'';
  let chain=[],chainSpot=null,chainSource='',chainReceivedAt=null;
  if(requested&&expiries.includes(requested)){
@@ -445,12 +446,12 @@ const market=marketClock(now);
 if(!cron&&(!market.inHours||!market.hasSessionCandles))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||''});
 if(cron&&!market.hasSessionCandles)return json({ok:true,skipped:true});
 await accessToken();
-const [dates,candleResult,historical]=await Promise.all([provider('/v1/historical/expiries',{exchange,underlying_symbol:symbol,year}),indexCandles(exchange,symbol,today+' 09:15:00',today+' '+market.endTime).then(data=>({data})).catch(error=>({error})),previousCandles(exchange,symbol,today).catch(()=>[])]);
+const [dates,candleResult,historical]=await Promise.all([upcomingExpiries(provider,exchange,symbol,today,q.get('expiry')||paperActive?.expiry_text),indexCandles(exchange,symbol,today+' 09:15:00',today+' '+market.endTime).then(data=>({data})).catch(error=>({error})),previousCandles(exchange,symbol,today).catch(()=>[])]);
 if(candleResult.error&&!cron&&!paperActive&&/HTTP 400/.test(candleResult.error.message||''))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||'',reason:'Current-session candle request unavailable',historicalRows:historical});
 if(candleResult.error)throw candleResult.error;
 const candleData=candleResult.data;
 if(!cron&&!paperActive&&!cleanCandles(candleData?.candles).some(c=>istDate(c[0])===today&&Date.parse(c[0])+300000<=now))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||'',reason:'No completed current-session candles',historicalRows:historical});
-const expiries=[...new Set((dates?.expiries||[]).filter(e=>typeof e==='string'&&e>=today))].sort();
+const expiries=dates;
 const expiry=q.get('sunil')==='1'?expiries.find(e=>e>today):(q.get('expiry')||(paperActive&&expiries.includes(paperActive.expiry_text)?paperActive.expiry_text:expiries[0]));if(!expiry||!expiries.includes(expiry))return json({ok:false,error:'No upcoming expiry returned by Groww for this instrument.'},422);
 const [raw,{price:indexLtp,exchangeTimestamp}]=await Promise.all([provider('/v1/option-chain/exchange/'+exchange+'/underlying/'+symbol,{expiry_date:expiry}),indexPrice(exchange,symbol,today)]);
 const indexReceivedAt=new Date().toISOString();

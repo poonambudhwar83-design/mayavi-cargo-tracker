@@ -1,4 +1,5 @@
 'use client';
+import { expiryLabel } from '../lib/stockExpiries.mjs';
 import {useEffect,useState} from 'react';
 import BooksStrategy from './BooksStrategy.js';
 import StockTradeResults from './StockTradeResults.js';
@@ -62,6 +63,9 @@ function IndexScoreDisplay({data,clock,error}){
       <div style={{width:score+'%',height:'100%',background:color,borderRadius:4}}/>
      </div>}
      <div>Expected strike {strike?fmt(strike,0)+' '+side.toUpperCase():'—'}</div>
+     <div style={{fontWeight:700,fontSize:12,marginTop:4,color:'#334155'}}>
+      {data?.expiry&&!live?'Last expiry shown':'Expiry'} · {expiryLabel(data?.expiry)}
+     </div>
      {plan&&<div style={{marginTop:6,lineHeight:1.5}}>
       <strong style={{color}}>EARLY ENTRY · PAPER</strong>
       <div>LTP ₹{fmt(plan.ltp)}</div>
