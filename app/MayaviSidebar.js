@@ -41,6 +41,7 @@ export default function MayaviSidebar({session,selectedDashboard,cargoNav,onSele
       ]:[])
     ]});
     if(admin){
+      sections.push({title:'PERSONAL',items:[page('paper-notes','Notes','PAPER_NOTES')]});
       sections.push({title:'TRADING',items:[page('stocks','Indices / Stocks','STOCKS')]});
       sections.push({title:'FINANCE',items:[
         page('import-profit','Import Profit Sheet','IMPORT_PROFIT'),

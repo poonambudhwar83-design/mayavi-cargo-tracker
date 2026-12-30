@@ -5,6 +5,7 @@ import MonthlyDashboard from './MonthlyDashboard.js';
 import SaudiaAssist from './SaudiaAssist.js';
 import ImportFinanceSection from './ImportFinanceSection.js';
 import ImportCustomerAllocation from './ImportCustomerAllocation.js';
+import PaperNotes from './PaperNotes.js';
 import PersonalDailyExpensesDashboard from './PersonalDailyExpensesDashboard.js';
 import StocksDashboard from './StocksWithActualLedger.js';
 import LibraryDashboard from './LibraryDashboard.js';
@@ -234,6 +235,8 @@ export default function UnifiedDashboard(){
       ?<ImportCustomerAllocation/>
     :session?.role==='admin'&&selectedDashboard==='STOCKS'
       ?<StocksDashboard/>
+    :session?.role==='admin'&&selectedDashboard==='PAPER_NOTES'
+      ?<PaperNotes/>
     :session?.role==='admin'&&selectedDashboard==='PERSONAL_DAILY_EXPENSES'
       ?<PersonalDailyExpensesDashboard/>
     :session?.role==='admin'&&selectedDashboard==='EXPORT_PROFIT'
@@ -262,6 +265,7 @@ export default function UnifiedDashboard(){
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_SUMMARY')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY CUSTOMER SUMMARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('STOCKS')} style={{...topAccountButton,background:selectedDashboard==='STOCKS'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_DAILY_EXPENSES')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_DAILY_EXPENSES'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL DAILY EXPENSES</button>}
+      {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PAPER_NOTES')} style={{...topAccountButton,background:selectedDashboard==='PAPER_NOTES'?'#dbeafe':'#fff',color:'#17419b'}}>NOTES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('EXPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='EXPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>EXPORT PROFIT SHEET</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('LIBRARY_SEATS')} style={{...topAccountButton,background:selectedDashboard.startsWith('LIBRARY_')?'#dbeafe':'#fff',color:'#17419b'}}>LIBRARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('OTHER_COUNTRIES')} style={{...topAccountButton,background:selectedDashboard==='OTHER_COUNTRIES'?'#dbeafe':'#fff',color:'#17419b'}}>OTHER COURIER SUMMARY</button>}

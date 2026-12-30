@@ -1,0 +1,16 @@
+.sheet{background:white;color:#17375a;padding:clamp(12px,2vw,32px);border-radius:14px;margin:16px auto;max-width:100%;font-size:14px}
+.sheet header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sheet h2{margin:0 auto 0 0}
+.sheet h3{margin:24px 0 10px}
+.sheet button{background:#15599d;color:white;border:none;padding:10px 14px;border-radius:7px;cursor:pointer}
+.sheet button:disabled{opacity:.55;cursor:default}
+.scroll{overflow:auto;max-height:55vh}
+.sheet table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+.sheet td,.sheet th{border:1px solid #dce6ed;text-align:left;padding:8px;white-space:nowrap}
+.sheet th{background:#184571;color:white;position:sticky;top:0}
+.sheet tr:nth-child(even){background:#f4f9fc}
+.sheet input,.sheet textarea{font:inherit;color:#163a60;width:100%;min-width:140px;background:white;border:1px solid #bed2df;padding:8px;border-radius:4px}
+.sheet input[inputmode=numeric],.sheet input[inputmode=decimal]{min-width:73px}
+.sheet textarea{min-width:200px;resize:vertical}
+.sheet strong{color:#057364}
+.sheet td button{background:#fff0ee;color:#952929}
