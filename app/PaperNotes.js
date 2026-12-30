@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {subjectOptions,subjectRows,mergeSubject,sessions,columns,empty,filled,problem,percent,summary} from '../lib/paperNotes.mjs';
+import {subjectOptions,subjectRows,mergeSubject,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
 import css from './PaperNotes.module.css';
 
 async function request(sheet,body){
@@ -13,7 +13,7 @@ async function request(sheet,body){
 const fields=Object.entries(columns).filter(([key])=>key!=='subject');
 
 export default function PaperNotes(){
-  const [sheet,setSheet]=useState('mcq');
+  const [sheet,setSheet]=useState('papers');
   const [subject,setSubject]=useState('');
   const [sheets,setSheets]=useState(null);
   const [busy,setBusy]=useState(false);
@@ -84,24 +84,15 @@ function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
     }catch(e){setError(e.message);}
     finally{setBusy(false);}
   }
-  const years=summary(rows);
   return <section>
-    <header><h2>{subject} · {mcq?'MCQ':'Extended'} results</h2>
+    <header><h2>{subject} · {mcq?'MCQ':'Extended'} · Paper details</h2>
       <span role="status">{busy?'Saving…':dirty?'Unsaved changes':data.revision?'Saved':'New sheet'}</span>
       <button disabled={busy} onClick={()=>setRows([...rows,empty()])}>+ Add {mcq?'MCQ paper':'paper'}</button>
       <button disabled={busy||!dirty} onClick={save}>Save notes</button>
     </header>
     {error&&<p role="alert" style={{color:'#ae2525'}}>{error}</p>}
-    <h3>Year-wise {mcq?'MCQ ':''}results</h3>
-    <p>Enter both marks and leave Status blank or use Complete, Completed, Done, Finished, पूरा or पूर्ण to count a paper. Other statuses stay pending.</p>
-    <div className={css.scroll}><table>
-      <thead><tr>{['Year','Papers','Counted','Pending','Marks obtained','Total marks','Percentage'].map(t=><th key={t}>{t}</th>)}</tr></thead>
-      <tbody>{years.map(y=><tr key={y.year}><td>{y.year}</td><td>{y.count}</td><td>{y.graded}</td><td>{y.count-y.graded}</td><td>{y.marks}</td><td>{y.total}</td><td><strong>{percent(y)}</strong></td></tr>)}
-      {!years.length&&<tr><td colSpan={7}>Enter a paper year below to start.</td></tr>}</tbody>
-    </table></div>
-    <h3>{mcq?'MCQ paper':'Paper'} details</h3>
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
-    <div className={css.scroll}><table>
+    <div className={css.scroll} data-notes-grid=""><table>
       <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th></th></tr></thead>
       <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>
         {fields.map(([key,title])=>{

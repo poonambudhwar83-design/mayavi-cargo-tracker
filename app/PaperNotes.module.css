@@ -22,3 +22,4 @@
 .tabs{align-items:center;flex-wrap:wrap}
 .tabs label{display:flex;align-items:center;gap:12px;margin-right:12px;font-weight:700}
 .tabs select{min-width:175px;max-width:60vw}
+.sheet [data-notes-grid]{margin-top:18px;max-height:70vh}
