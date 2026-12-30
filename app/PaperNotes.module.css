@@ -19,3 +19,6 @@
 .tabs{display:flex;gap:6px;margin-bottom:18px;border-bottom:1px solid #bed2df;padding-bottom:12px}
 .tabs button{min-width:110px;font-weight:700}
 .tabs button[aria-pressed=false]{color:#184571;background:#eaf2fa}
+.tabs{align-items:center;flex-wrap:wrap}
+.tabs label{display:flex;align-items:center;gap:12px;margin-right:12px;font-weight:700}
+.tabs select{min-width:175px;max-width:60vw}

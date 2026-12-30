@@ -23,3 +23,16 @@ test('Old papers and all three exam sessions share a yearly total',()=>{
  assert.ok(problem({...old,session:'May'}));
  assert.deepEqual(summary(papers),[{year:'2020',count:4,graded:4,marks:160,total:200}]);
 });
+
+import {subjectOptions,subjectRows,mergeSubject} from '../lib/paperNotes.mjs';
+test('Subject views preserve older records and isolate totals and deletes',()=>{
+ const physics={...empty(),subject:'Physics',year:'2020',marks:'20',total:'50'};
+ const chem={...physics,subject:' CHEMISTRY ',marks:'45'};
+ const rows=[physics,chem];
+ assert.deepEqual(subjectOptions([...rows,{subject:'Biology'},{subject:'Math'},{subject:'English'}]),['Physics','Chemistry','Bio','Maths','English']);
+ assert.equal(percent(summary(subjectRows(rows,'Chemistry'))[0]),'90.00%');
+ assert.deepEqual(mergeSubject(rows,'Chemistry',[empty()]),[physics]);
+ const edited=mergeSubject(rows,'Chemistry',[{...chem,marks:'35'},empty()]);
+ assert.equal(percent(summary(subjectRows(edited,'Chemistry'))[0]),'70.00%');
+ assert.deepEqual(subjectRows(edited,'Physics'),[physics]);
+});
