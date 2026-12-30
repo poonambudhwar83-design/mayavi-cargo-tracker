@@ -16,3 +16,6 @@
 .sheet td button{background:#fff0ee;color:#952929}
 
 .sheet select{min-width:116px}
+.tabs{display:flex;gap:6px;margin-bottom:18px;border-bottom:1px solid #bed2df;padding-bottom:12px}
+.tabs button{min-width:110px;font-weight:700}
+.tabs button[aria-pressed=false]{color:#184571;background:#eaf2fa}
