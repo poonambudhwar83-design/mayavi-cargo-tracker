@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {upcomingExpiries,expiryLabel} from '../lib/stockExpiries.mjs';
+import {upcomingExpiries as lookup,expiryLabel,listedOptions} from '../lib/stockExpiries.mjs';
+const upcomingExpiries=(provider,exchange,symbol,date,wanted)=>lookup(provider,exchange,symbol,date,wanted,async()=>new Map());
 const today='2026-12-30';
 test('NIFTY can roll into January, skipping past and invalid contracts',async()=>{
   const dates=await upcomingExpiries(async(path,p)=>{
@@ -20,4 +21,12 @@ test('missing January data cannot fabricate an expiry or suppress December',asyn
   assert.deepEqual(await upcomingExpiries(fetcher,'BSE','SENSEX',today),['2026-12-31']);
   await assert.rejects(upcomingExpiries(fetcher,'BSE','SENSEX',today,'2027-01-07'));
   assert.equal(expiryLabel(null),'Awaiting Groww data');
+});
+test('listed January options work without a future-year historical API request',async()=>{
+  const csv=['name,underlying_symbol,exchange,expiry_date,instrument_type,segment',
+    ...['CE','PE'].flatMap(side=>['2026-12-29','2027-01-12','2027-01-05'].map(d=>'"Index, test",NIFTY,NSE,'+d+','+side+',FNO')),
+    ',NIFTY,NSE,2026-12-31,CE,FNO',',NIFTY,BSE,2026-12-31,PE,FNO',
+    ',BANKNIFTY,NSE,2026-12-31,PE,FNO',',NIFTY,NSE,2026-12-31,FUT,FNO'].join('\n');
+  const dates=await lookup(async()=>{throw Error('HTTP 400')},'NSE','NIFTY',today,'',async()=>listedOptions(csv));
+  assert.deepEqual(dates,['2027-01-05','2027-01-12']);
 });
