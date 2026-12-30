@@ -9,8 +9,10 @@
 .sheet td,.sheet th{border:1px solid #dce6ed;text-align:left;padding:8px;white-space:nowrap}
 .sheet th{background:#184571;color:white;position:sticky;top:0}
 .sheet tr:nth-child(even){background:#f4f9fc}
-.sheet input,.sheet textarea{font:inherit;color:#163a60;width:100%;min-width:140px;background:white;border:1px solid #bed2df;padding:8px;border-radius:4px}
+.sheet input,.sheet select,.sheet textarea{font:inherit;color:#163a60;width:100%;min-width:140px;background:white;border:1px solid #bed2df;padding:8px;border-radius:4px}
 .sheet input[inputmode=numeric],.sheet input[inputmode=decimal]{min-width:73px}
 .sheet textarea{min-width:200px;resize:vertical}
 .sheet strong{color:#057364}
 .sheet td button{background:#fff0ee;color:#952929}
+
+.sheet select{min-width:116px}

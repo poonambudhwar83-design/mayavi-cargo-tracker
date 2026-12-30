@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {columns,empty,filled,problem,percent,summary} from '../lib/paperNotes.mjs';
+import {sessions,columns,empty,filled,problem,percent,summary} from '../lib/paperNotes.mjs';
 import css from './PaperNotes.module.css';
 
 async function request(body){
@@ -68,13 +68,20 @@ export default function PaperNotes(){
       <thead><tr><th>#</th>{Object.values(columns).map(t=><th key={t}>{t}</th>)}<th>Percentage</th><th></th></tr></thead>
       <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>
         {Object.entries(columns).map(([key,title])=>{
+          const edit=e=>change(rows.map((row,j)=>j===i?{...row,[key]:e.target.value}:row));
+          if(key==='session')return <td key={key}>
+            <select aria-label={title+' '+(i+1)} disabled={busy} value={r.session??''} onChange={edit}>
+              <option value="">Select</option>
+              {sessions.map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+          </td>;
           const Field=key==='remarks'?'textarea':'input';
           return <td key={key}><Field aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
             placeholder={key==='remarks'?'Weak topics…':key==='year'?'YYYY':''}
             list={key==='status'?'paper-status':undefined}
             inputMode={key==='year'?'numeric':['marks','total'].includes(key)?'decimal':'text'}
             maxLength={key==='year'?4:2000}
-            onChange={e=>change(rows.map((row,j)=>j===i?{...row,[key]:e.target.value}:row))}/></td>
+            onChange={edit}/></td>
         })}
         <td><strong>{problem(r)?'—':percent(r)}</strong></td>
         <td><button disabled={busy} onClick={()=>{

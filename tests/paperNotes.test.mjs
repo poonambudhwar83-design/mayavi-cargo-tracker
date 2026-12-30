@@ -15,3 +15,11 @@ test('Weighted results separate years, incomplete entries and zero marks',()=>{
  assert.ok(problem({...a,marks:'51'}));
  assert.equal(percent(summary([{...a,status:'Pending'}])[0]),'—');
 });
+
+test('Old papers and all three exam sessions share a yearly total',()=>{
+ const old={subject:'Chemistry',year:'2020',marks:'40',total:'50',status:'',remarks:''};
+ const papers=[old,...['Feb/March','May/June','Oct/Nov'].map(session=>({...old,session}))];
+ for(const row of papers) assert.equal(problem(row),undefined);
+ assert.ok(problem({...old,session:'May'}));
+ assert.deepEqual(summary(papers),[{year:'2020',count:4,graded:4,marks:160,total:200}]);
+});
