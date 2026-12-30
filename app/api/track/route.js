@@ -1,3 +1,4 @@
+import { britishArrival } from '../../../lib/britishArrival.js';
 import {officialAirArabiaArrival,preserveAirArabiaArrival} from '../../../lib/airArabiaActivity.js';
 import { clearable as indigoClearable } from '../../../lib/indigoMovement.js';
 import { validMovement, withMovementTimes } from '../../../lib/qatarAirIndiaMovement.js';
@@ -68,7 +69,7 @@ import { safeAirlineMovementPatch } from '../../../lib/activeAirlineCron.js';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=300;
-const VERSION='3.9.42-fz141-flight-eta';
+const VERSION='3.9.43-ba125-flight-eta';
 const MONTH={JAN:'01',FEB:'02',MAR:'03',APR:'04',MAY:'05',JUN:'06',JUL:'07',AUG:'08',SEP:'09',OCT:'10',NOV:'11',DEC:'12'};
 const pad=v=>String(v).padStart(2,'0');
 function canonicalFlightNo(value=''){
@@ -1644,6 +1645,7 @@ async function handle(mawb,fallback={},officialOnly=false){
     shipment.arrivalTimeZone=direct.arrivalTimeZone;
   }
   shipment=normalizeShipmentTimesToIst(shipment);
+  if(britishFastPath&&direct)shipment=await britishArrival(shipment,direct,storedFallback);
   // Flydubai FZ/141: the AWB's verified last leg may be booked for a
   // specific FZ flight/date even when Accelya omits Expected Arrival.
   // Resolve its route-matched timetable without treating flight ETA as cargo ARR.

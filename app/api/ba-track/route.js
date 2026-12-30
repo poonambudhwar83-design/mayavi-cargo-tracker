@@ -1,4 +1,5 @@
-import { trackBritishEntryV2 } from '../../../lib/britishEntryV2.js';
+import { trackBritishEntry } from '../../../lib/britishEntry.js';
+import { britishArrival } from '../../../lib/britishArrival.js';
 import { normalizeMawb } from '../../../lib/airlines.js';
 
 export const runtime='nodejs';
@@ -9,9 +10,10 @@ async function run(value){
   const mawb=normalizeMawb(value);
   if(!mawb||!mawb.startsWith('125-'))return Response.json({ok:false,error:'Enter a valid British Airways/IAG Cargo MAWB beginning 125.'},{status:400});
 
-  const result=await trackBritishEntryV2(mawb);
+  const result=await trackBritishEntry(mawb);
 
   if(result?.ok){
+    result.shipment=await britishArrival(result.shipment,result.shipment);
     return Response.json({
       ok:true,
       provider:'British Airways / IAG Cargo official Track & Trace',
