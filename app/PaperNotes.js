@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {subjectOptions,subjectRows,mergeSubject,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
+import {codes,componentGrade} from '../lib/componentGrade.mjs';
 import css from './PaperNotes.module.css';
 
 async function request(sheet,body){
@@ -8,6 +9,13 @@ async function request(sheet,body){
   const result=await res.json();
   if(!res.ok)throw Error(result.error||'Please try again');
   return result;
+}
+
+function Grade({row,subject,mcq}){
+  const {label,source,detail}=componentGrade(row,subject,mcq);
+  return <td title={detail}>{source
+    ? <a href={source} target="_blank" rel="noopener noreferrer" aria-label={detail+' • View grade thresholds'}>{label}</a>
+    : label}</td>;
 }
 
 const fields=Object.entries(columns).filter(([key])=>key!=='subject');
@@ -93,7 +101,7 @@ function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
     {error&&<p role="alert" style={{color:'#ae2525'}}>{error}</p>}
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
     <div className={css.scroll} data-notes-grid=""><table>
-      <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th></th></tr></thead>
+      <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th>Grade</th><th></th></tr></thead>
       <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>
         {fields.map(([key,title])=>{
           const edit=e=>{
@@ -116,10 +124,12 @@ function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
             onChange={edit}/></td>
         })}
         <td><strong>{problem(r)?'—':percent(r)}</strong></td>
+        <Grade row={r} subject={subject} mcq={mcq}/>
         <td><button disabled={busy} onClick={()=>{
           if(!filled(r)||confirm('Remove row '+(i+1)+'?'))change(rows.length===1?[empty()]:rows.filter((_,j)=>i!==j));
         }}>Remove</button></td>
       </tr>)}</tbody>
     </table></div>
+    <p>Cambridge IGCSE component grades · {codes[subject]} · A is the highest paper grade. A/B means the grade varies by paper code. Click a grade for thresholds. N/A means no matching table or paper.</p>
   </section>;
 }

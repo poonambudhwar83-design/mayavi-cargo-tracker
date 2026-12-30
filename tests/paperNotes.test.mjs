@@ -36,3 +36,16 @@ test('Subject views preserve older records and isolate totals and deletes',()=>{
  assert.equal(percent(summary(subjectRows(edited,'Chemistry'))[0]),'70.00%');
  assert.deepEqual(subjectRows(edited,'Physics'),[physics]);
 });
+
+import {componentGrade} from '../lib/componentGrade.mjs';
+test('Cambridge component boundaries and ambiguous variants',()=>{
+ const r={...empty(),subject:'Chemistry',session:'Oct/Nov',year:'2022',total:'80',marks:'48'};
+ const grade=(changes={},mcq=false)=>componentGrade({...r,...changes},r.subject,mcq).label;
+ assert.equal(grade(),'A/B');
+ assert.equal(grade({marks:'49'}),'A');
+ assert.equal(grade({marks:'0'}),'U');
+ assert.equal(grade({marks:''}),'—');
+ assert.equal(grade({total:'40',marks:'26'},true),'A/B');
+ assert.equal(grade({total:'40',marks:'26'}),'N/A');
+ assert.equal(grade({year:'2099'}),'N/A');
+});
