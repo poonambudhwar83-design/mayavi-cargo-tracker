@@ -49,3 +49,20 @@ test('Cambridge component boundaries and ambiguous variants',()=>{
  assert.equal(grade({total:'40',marks:'26'}),'N/A');
  assert.equal(grade({year:'2099'}),'N/A');
 });
+
+import {starGap} from '../lib/starGap.mjs';
+test('Combined A* gaps use matching papers, weighting and option-specific cutoffs',()=>{
+ const r={...empty(),subject:'Chemistry',session:'Oct/Nov',year:'2021',total:'80',marks:'55'};
+ const mc={...r,total:'40',marks:'26'};
+ const result=(fields={},others=[mc])=>starGap({...r,...fields},r.subject,false,others);
+ assert.equal(result().label,'Add marks');
+ assert.equal(result({practical:'28'}).label,'0.25–6.25 short');
+ assert.equal(result({practical:'28',combo:'22,42,62'}).label,'2.25 short');
+ assert.equal(result({practical:'35'}).label,'A* reached');
+ assert.equal(result({practical:'28'},[mc,mc]).label,'Add marks');
+ assert.equal(result({practical:'28'},[{...mc,year:'2020'}]).label,'Add marks');
+ assert.equal(result({practical:'28',status:'Pending'}).label,'Pending');
+ assert.equal(starGap(mc,r.subject,true,[{...r,practical:'28',combo:'22,42,62'}]).label,'2.25 short');
+ assert.equal(starGap({...r,year:'2025',session:'Feb/March',total:'100',marks:'90',partner:'85'},'Maths',false).label,'5 short');
+ assert.ok(problem({...r,practical:'41'}));
+});

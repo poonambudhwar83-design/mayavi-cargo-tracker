@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {subjectOptions,subjectRows,mergeSubject,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
 import {codes,componentGrade} from '../lib/componentGrade.mjs';
+import {starGap} from '../lib/starGap.mjs';
 import css from './PaperNotes.module.css';
 
 async function request(sheet,body){
@@ -16,6 +17,34 @@ function Grade({row,subject,mcq}){
   return <td title={detail}>{source
     ? <a href={source} target="_blank" rel="noopener noreferrer" aria-label={detail+' • View grade thresholds'}>{label}</a>
     : label}</td>;
+}
+
+function StarCell({row,subject,mcq,others,busy,update}){
+  const gap=starGap(row,subject,mcq,others);
+  if(!gap.possible)return <td>{gap.label}</td>;
+  const maths=subject==='Maths';
+  return <td className={css.star}>
+    <details>
+      <summary>{gap.label}</summary>
+      <div>Target {gap.cut}/200</div>
+      {gap.score!=null && <div>Score {gap.score}/200</div>}
+      <label>Papers
+        <select disabled={busy} value={row.combo||''} onChange={e=>update({combo:e.target.value})}>
+          <option value="">All variants</option>
+          {gap.possible.map(c=><option key={c}>{c}</option>)}
+        </select>
+      </label>
+      <label>{maths?'Other paper':mcq?'Extended':'MCQ'} / {gap.pairMax}
+        <input disabled={busy} type="number" min="0" max={gap.pairMax}
+          placeholder={gap.auto!==''?'Saved '+gap.auto:'Marks'} value={row.partner||''}
+          onChange={e=>update({partner:e.target.value})}/>
+      </label>
+      {!maths && <label>Practical / ATP (40)
+        <input disabled={busy} type="number" min="0" max="40" placeholder={gap.autoPractical?'Saved '+gap.autoPractical:'Marks'} value={row.practical||''}
+          onChange={e=>update({practical:e.target.value})}/>
+      </label>}
+    </details>
+  </td>;
 }
 
 const fields=Object.entries(columns).filter(([key])=>key!=='subject');
@@ -59,12 +88,12 @@ export default function PaperNotes(){
     </div>
     {subject ? <Results key={sheet+':'+subject} sheet={sheet} subject={subject}
       busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty}
-      data={sheets[sheet]} onSaved={data=>setSheets({...sheets,[sheet]:data})}/>
+      others={subjectRows(sheets[sheet==='mcq'?'papers':'mcq'].papers,subject)} data={sheets[sheet]} onSaved={data=>setSheets({...sheets,[sheet]:data})}/>
       : <p>Choose a subject to see MCQ and Extended papers.</p>}
   </section>;
 }
 
-function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
+function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
   const mcq=sheet==='mcq';
   const [rows,setRows]=useState(()=>[...subjectRows(data.papers,subject),empty()]);
   const [error,setError]=useState('');
@@ -101,11 +130,15 @@ function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
     {error&&<p role="alert" style={{color:'#ae2525'}}>{error}</p>}
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
     <div className={css.scroll} data-notes-grid=""><table>
-      <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th>Grade</th><th></th></tr></thead>
+      <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th>Grade</th><th>A* gap</th><th></th></tr></thead>
       <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>
         {fields.map(([key,title])=>{
           const edit=e=>{
             const updated={...r,subject:'',[key]:e.target.value};
+            if(['year','session','total'].includes(key) && updated[key]!==r[key]){
+              if((r.combo||r.partner||r.practical) && !confirm('Changing this field clears the A* inputs for this row. Continue?'))return;
+              delete updated.combo;delete updated.partner;delete updated.practical;
+            }
             if(filled(updated))updated.subject=subject;
             change(rows.map((row,j)=>j===i?updated:row));
           };
@@ -125,11 +158,15 @@ function Results({sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
         })}
         <td><strong>{problem(r)?'—':percent(r)}</strong></td>
         <Grade row={r} subject={subject} mcq={mcq}/>
+        <StarCell row={r} subject={subject} mcq={mcq} busy={busy}
+          others={subject==='Maths'?rows.filter((_,j)=>j!==i):others}
+          update={values=>change(rows.map((item,j)=>j===i?{...item,...values}:item))}/>
         <td><button disabled={busy} onClick={()=>{
           if(!filled(r)||confirm('Remove row '+(i+1)+'?'))change(rows.length===1?[empty()]:rows.filter((_,j)=>i!==j));
         }}>Remove</button></td>
       </tr>)}</tbody>
     </table></div>
+    <p>Open A* gap for the combined estimate out of 200. A range covers different paper combinations. A single matching saved score is used unless you enter your own.</p>
     <p>Cambridge IGCSE component grades · {codes[subject]} · A is the highest paper grade. A/B means the grade varies by paper code. Click a grade for thresholds. N/A means no matching table or paper.</p>
   </section>;
 }
