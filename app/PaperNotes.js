@@ -12,11 +12,12 @@ async function request(sheet,body){
   return result;
 }
 
-function Grade({row,subject,mcq}){
+function Grade({row,subject,mcq,inline=false}){
+  const Tag=inline?'span':'td';
   const {label,source,detail}=componentGrade(row,subject,mcq);
-  return <td title={detail}>{source
+  return <Tag title={detail}>{source
     ? <a href={source} target="_blank" rel="noopener noreferrer" aria-label={detail+' • View grade thresholds'}>{label}</a>
-    : label}</td>;
+    : label}</Tag>;
 }
 
 function StarCell({combined,row,subject,mcq,others,busy,update}){
@@ -145,7 +146,7 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
     <div className={css.scroll} data-notes-grid=""><table>
       <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th>{science?'Paper grade':'Grade'}</th>
-        {science&&<><th>MCQ / 40</th><th>Combined / 160</th><th>Est. grade</th></>}<th>A* gap</th><th></th></tr></thead>
+        {science&&<><th>MCQ / 40 · Grade</th><th>Combined / 160</th><th>Est. grade</th></>}<th>A* gap</th><th></th></tr></thead>
       <tbody>{rows.map((r,i)=>{
         const combined=science?combinedScience(r,subject,others):null;
         return <tr key={i}><td>{i+1}</td>
@@ -177,7 +178,8 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
         <Grade row={r} subject={subject} mcq={mcq}/>
         {science&&<>
           <td>{combined.ambiguous?'Multiple matches':combined.marks!=null?
-            <>{combined.marks} <small>{combined.auto?'Saved':'Manual'}</small></>:'—'}</td>
+            <>{combined.marks} · <Grade inline mcq subject={subject}
+              row={{...empty(),subject,year:r.year,session:r.session,marks:combined.marks,total:'40'}}/> <small>{combined.auto?'Saved':'Manual'}</small></>:'—'}</td>
           <td>{combined.score!=null?<strong>{combined.score} ({(combined.score/1.6).toFixed(2)}%)</strong>:'—'}</td>
           <td><strong>{combined.grade||'—'}</strong></td>
         </>}
