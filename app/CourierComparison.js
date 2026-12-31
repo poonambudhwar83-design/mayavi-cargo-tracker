@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { compareCouriers } from "../lib/courierComparison.mjs";
+import { compareCouriers, comparisonRows } from "../lib/courierComparison.mjs";
 import styles from "./courierComparison.module.css";
 const kg = (grams) =>
   (grams / 1000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
@@ -13,9 +13,8 @@ function Ranking({ report }) {
   const [all, setAll] = useState(false),
     [q, setQ] = useState("");
   const { base, flow, entries, baseline, ahead } = report;
-  const shown = entries.filter(
+  const shown = comparisonRows(report, all).filter(
     (e) =>
-      (all || !baseline || e.delta > 0) &&
       e.courier.toLowerCase().includes(q.trim().toLowerCase()),
   );
   return (
@@ -34,6 +33,12 @@ function Ranking({ report }) {
         </p>
       ) : (
         <p>No {base} load recorded this month. Differences are unavailable.</p>
+      )}
+      {ahead === 0 && !all && entries.length > 1 && (
+        <p>
+          <b>Top {Math.min(5, entries.length - 1)} other couriers</b> by load.
+          Negative differences show how far each courier trails {base}.
+        </p>
       )}
       <div>
         <input

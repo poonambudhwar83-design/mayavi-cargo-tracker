@@ -143,3 +143,19 @@ assert.equal(comparison[1].ahead,1);
 assert.equal(comparison[2].ahead,null);
 assert.equal(comparison[2].entries[0].delta,null);
 console.log('KCC and PV monthly load comparisons passed.');
+const {comparisonRows}=await import('../lib/courierComparison.mjs');
+for(const flow of ['IMPORT','EXPORT']){
+ const own=flow==='EXPORT'?'KCC':'PV';
+ const [report]=compareCouriers([own,'A','B','C','D','E','F'].map((courier,i)=>({
+   flow,courier,month:'2026-11',kg:[100,10,100,50,30,80,60][i]
+ })));
+ assert.equal(report.ahead,0);
+ const top=comparisonRows(report,false);
+ assert.deepEqual(top.map(e=>e.courier),['B','E','F','C','D']);
+ assert.equal(top[0].delta,0);
+ assert.equal(top[1].percentage,-20);
+ assert.equal(comparisonRows(report,true).length,7);
+}
+assert.equal(comparisonRows(comparison[0],false).length,1);
+assert.equal(comparisonRows(comparison[2],false).length,1);
+console.log('Top five competing couriers, ties, deficits and show-all passed.');
