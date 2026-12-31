@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {subjectOptions,subjectRows,mergeSubject,duplicatePaper,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
 import {codes,componentGrade} from '../lib/componentGrade.mjs';
 import {starGap,combinedScience} from '../lib/starGap.mjs';
@@ -119,30 +119,45 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
     document.addEventListener('click',leave,true);
     return ()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('click',leave,true)};
   },[dirty]);
-  function change(next){setRows(next);setDirty(true);setError('');}
-  const duplicate=duplicatePaper(rows,subjectRows(data.papers,subject));
+  const edits=useRef(0);
+  const saving=useRef(false);
+  function change(next){
+    edits.current++;
+    setRows(next);setDirty(true);setError('');
+  }
+  const duplicate=duplicatePaper(rows);
+  const invalid=rows.findIndex(r=>filled(r)&&problem(r));
+  const validation=invalid<0?'':'Row '+(invalid+1)+' • '+problem(rows[invalid]);
   async function save(){
-    if(duplicate)return;
-    const i=rows.findIndex(r=>filled(r)&&problem(r));
-    if(i>=0){setError('Row '+(i+1)+' • '+problem(rows[i]));return;}
-    setBusy(true);
+    if(!dirty || validation || saving.current)return;
+    const version=edits.current;
+    saving.current=true;
+    setBusy(true);setError('');
     try{
       const papers=mergeSubject(data.papers,subject,rows);
-      const saved=await request(sheet,{revision:data.revision,papers});
-      onSaved({papers,revision:saved.revision});setDirty(false);
-    }catch(e){setError(e.message);}
-    finally{setBusy(false);}
+      const saved=await request(sheet,{revision:data.revision,papers,allowDuplicates:!!duplicate});
+      onSaved({papers,revision:saved.revision});
+      // Keep edits made during the request queued against the new revision.
+      if(edits.current===version)setDirty(false);
+    }catch(e){setError(e.message||'Save failed. Please try again.');}
+    finally{saving.current=false;setBusy(false);}
   }
+  useEffect(()=>{
+    if(!dirty || busy || validation || error)return;
+    const version=edits.current;
+    const timer=setTimeout(()=>{if(version===edits.current)void save();},1000);
+    return ()=>clearTimeout(timer);
+  },[rows,dirty,busy,validation,error,data.revision]);
   return <section>
     <header><h2>{subject} · {mcq?'MCQ':'Extended'} · Paper details</h2>
-      <span role="status">{busy?'Saving…':dirty?'Unsaved changes':data.revision?'Saved':'New sheet'}</span>
+      <span role="status">{busy?'Saving…':dirty?(validation||error?'Not saved':'Autosave pending…'):data.revision?'Saved':'New sheet'}</span>
       <button disabled={busy} onClick={()=>setRows([...rows,empty()])}>+ Add {mcq?'MCQ paper':'paper'}</button>
-      <button disabled={busy||!dirty||!!duplicate} onClick={save}>Save notes</button>
+      <button disabled={busy||!dirty||!!validation} onClick={save}>{error?'Retry save':'Save notes'}</button>
     </header>
     {duplicate&&<p role="alert" style={{color:'#ae2525'}}>
-      {duplicate.label} appears in rows {duplicate.first} and {duplicate.repeat}. Change the year or session, or remove the extra row.
+      {duplicate.label} appears in rows {duplicate.first} and {duplicate.repeat}. Both rows will be kept. Edit or remove the extra row if needed.
     </p>}
-    {error&&<p role="alert" style={{color:'#ae2525'}}>{error}</p>}
+    {(validation||error)&&<p role="alert" style={{color:'#ae2525'}}>{validation||error}</p>}
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
     <div className={css.scroll} data-notes-grid=""><table>
       <thead><tr><th>#</th>{fields.map(([,t])=><th key={t}>{t}</th>)}<th>Percentage</th><th>{science?'Paper grade':'Grade'}</th>
@@ -161,13 +176,13 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
             change(rows.map((row,j)=>j===i?updated:row));
           };
           if(key==='year'||key==='session')return <td key={key}>
-            <select aria-invalid={duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r[key]??''} onChange={edit}>
+            <select aria-invalid={duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} value={r[key]??''} onChange={edit}>
               <option value="">Select</option>
               {(key==='year'?years:sessions).map(name=><option key={name} value={name}>{name}</option>)}
             </select>
           </td>;
           const Field=key==='remarks'?'textarea':'input';
-          return <td key={key}><Field aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
+          return <td key={key}><Field aria-label={title+' '+(i+1)} value={r[key]}
             placeholder={key==='remarks'?'Weak topics…':''}
             list={key==='status'?'paper-status':undefined}
             inputMode={['marks','total'].includes(key)?'decimal':'text'}
@@ -183,7 +198,7 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
           <td>{combined.score!=null?<strong>{combined.score} ({(combined.score/1.6).toFixed(2)}%)</strong>:'—'}</td>
           <td><strong>{combined.grade||'—'}</strong></td>
         </>}
-        <StarCell combined={combined} row={r} subject={subject} mcq={mcq} busy={busy}
+        <StarCell combined={combined} row={r} subject={subject} mcq={mcq} busy={false}
           others={subject==='Maths'?rows.filter((_,j)=>j!==i):others}
           update={values=>change(rows.map((item,j)=>j===i?{...item,...values}:item))}/>
         <td><button disabled={busy} onClick={()=>{

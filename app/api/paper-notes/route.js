@@ -27,9 +27,9 @@ export async function POST(request){
  try{
   const a=await access(request);
   if(!a)return reply({error:'Admin login required'},403);
-  const {papers,revision}=await request.json().catch(()=>null)||{};
+  const {papers,revision,allowDuplicates}=await request.json().catch(()=>null)||{};
   if(!Number.isSafeInteger(revision)||!Array.isArray(papers)||papers.some(problem))return reply({error:'Check your entries'},400);
-  if(duplicatePaper(papers)){
+  if(allowDuplicates!==true && duplicatePaper(papers)){
     const [previous]=revision===0?[]:await a.sql.query(`SELECT papers FROM ${a.table} WHERE owner=$1 AND revision=$2`,[a.owner,revision]);
     if(revision===0 || previous){
       const duplicate=duplicatePaper(papers,previous?.papers);
