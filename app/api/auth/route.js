@@ -41,7 +41,7 @@ export async function GET(request){
     const sql=db(),session=await activeSession(request,sql);
     if(!session){
       const choices=await sql`SELECT username, display_name FROM mayavi_users
-        WHERE is_active=true AND lower(trim(username)) <> 'na.an'
+        WHERE is_active=true AND lower(trim(username)) NOT IN ('na.an','parvesh','haryanaadmin','haryana','rahul','renu')
           AND lower(trim(coalesce(display_name,''))) <> 'na.an'
         ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,id`;
       return json({ok:true,authenticated:false,session:null,users:[],
