@@ -338,3 +338,31 @@ test("balances group by person once with negative, positive and zero nets", asyn
   assert.equal(groups.flatMap((g) => g.rows).length, rows.length);
   assert.equal(balances([])[0].net, 0);
 });
+test("INB salary credits use only the stated employer, preserving corrections", async () => {
+  const { transaction, applyStatementDefaults } =
+    await import("../lib/personalAccounts.mjs");
+  const note =
+    "DEP TFR   INB Salary for November 2026\n 123456 OF EXAMPLE CO PRIVATE L AT 14272 GOHANA";
+  const t = transaction("1", note, 8000000, 0, "2026-11");
+  assert.deepEqual(t.fields, ["EXAMPLE CO PRIVATE L", "Salary", ""]);
+  assert.deepEqual(
+    transaction("2", " CEMTEX DEP \n BY SALARY", 8556500, 0, "2025-01").fields,
+    ["", "Salary", ""],
+  );
+  assert.equal(transaction("3", note, 0, 200, "2026-11").fields[2], "");
+  const doc = {
+    defaultsVersion: 1,
+    sheets: [
+      {
+        items: [
+          { ...t, fields: ["Corrected", "Personal note", ""] },
+          { ...t, fields: ["", "", ""] },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(
+    transactions(applyStatementDefaults(doc)).map((t) => t.fields),
+    [["Corrected", "Personal note", ""], t.fields],
+  );
+});
