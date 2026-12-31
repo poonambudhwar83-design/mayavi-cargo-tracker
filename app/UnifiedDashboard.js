@@ -34,6 +34,7 @@ export default function UnifiedDashboard(){
   const [session,setSession]=useState(null);
   const [selectedDashboard,setSelectedDashboard]=useState('AIR_CARGO');
   const [users,setUsers]=useState([]);
+  const [loginChoices,setLoginChoices]=useState([]);
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [showPassword,setShowPassword]=useState(false);
@@ -63,7 +64,8 @@ export default function UnifiedDashboard(){
   async function loadUsers(){
     const res=await fetch('/api/auth',{cache:'no-store'});
     const data=await res.json();
-    if(Array.isArray(data.users)&&data.users.length)setUsers(data.users);
+    if(Array.isArray(data.loginChoices))setLoginChoices(data.loginChoices);
+    if(Array.isArray(data.users))setUsers(data.users);
     return data;
   }
 
@@ -104,6 +106,7 @@ export default function UnifiedDashboard(){
         if(!active)return;
         if(res.ok&&data.ok&&!data.authenticated){
           setSession(null);setSelectedDashboard('AIR_CARGO');setNote('Your session was ended by Admin. Please log in again.');
+          setLoginChoices(data.loginChoices||[]);setUsers([]);
           setPassword('');setUsername('');
         }
       }catch{}
@@ -116,7 +119,7 @@ export default function UnifiedDashboard(){
   },[session?.username,session?.sessionVersion]);
 
   async function login(){
-    if(!username){setNote('Enter your username.');return}
+    if(!username){setNote('Select your name.');return}
     if(password.length<4){setNote('Password must be at least 4 characters.');return}
     setBusy(true);setNote('');
     try{
@@ -131,7 +134,8 @@ export default function UnifiedDashboard(){
   async function logout(){
     try{await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'logout'})})}catch{}
     setSession(null);setSelectedDashboard('AIR_CARGO');setUsername('');setPassword('');setShowPassword(false);setNote('Logged out.');
-    closeChange();closeManage();
+    closeChange();closeManage();setUsers([]);
+    await loadUsers().catch(()=>setNote('Reload to refresh the user list.'));
   }
 
   function forgotPassword(){
@@ -316,9 +320,13 @@ export default function UnifiedDashboard(){
     <section className="loginCard">
       <div className="eyebrow">MAYAVI CARGO • SECURE ACCESS</div>
       <h1>MAWB Tracker Login</h1>
-      <p>Sign in with the username and password assigned by Admin.</p>
+      <p>Select your name and enter your password.</p>
       <label htmlFor="mayavi-user">USERNAME</label>
-      <input id="mayavi-user" autoComplete="username" value={username} onChange={e=>{setUsername(e.target.value);setNote('')}} placeholder="Enter username"/>
+      <select id="mayavi-user" style={fullInput} autoComplete="username" value={username} disabled={busy}
+        onChange={e=>{setUsername(e.target.value);setPassword('');setShowPassword(false);setNote('')}}>
+        <option value="">Select user</option>
+        {loginChoices.map(u=><option key={u.username} value={u.username}>{u.displayName}</option>)}
+      </select>
       <label>PASSWORD</label>
       <div style={{display:'flex',gap:8,alignItems:'stretch'}}>
         <input style={{flex:1,minWidth:0}} type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==='Enter'&&login()} placeholder="Enter password" autoComplete="current-password"/>

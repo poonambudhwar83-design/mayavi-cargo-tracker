@@ -39,6 +39,15 @@ async function adminSession(request,sql){
 export async function GET(request){
   try{
     const sql=db(),session=await activeSession(request,sql);
+    if(!session){
+      const choices=await sql`SELECT username, display_name FROM mayavi_users
+        WHERE is_active=true AND lower(trim(username)) <> 'na.an'
+          AND lower(trim(coalesce(display_name,''))) <> 'na.an'
+        ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,id`;
+      return json({ok:true,authenticated:false,session:null,users:[],
+        loginChoices:choices.map(u=>({username:u.username,displayName:u.display_name||u.username}))},
+        200,{'set-cookie':clearSessionCookie(),'cache-control':'no-store'});
+    }
     const users=session?.role==='admin'?await sql`SELECT username,display_name,role,branch_scope,password_hash IS NOT NULL AS password_set FROM mayavi_users WHERE is_active=true ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,id`:[];
     const headers=session?{}:{'set-cookie':clearSessionCookie()};
     return json({ok:true,authenticated:Boolean(session),session,
