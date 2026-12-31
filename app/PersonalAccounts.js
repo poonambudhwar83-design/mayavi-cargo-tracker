@@ -422,7 +422,7 @@ export default function PersonalAccounts() {
   }
   const [analysis, setAnalysis] = useState(false);
   const [preview, setPreview] = useState(false);
-  const [fontSize, setFontSize] = useState(18);
+  const [fontSize, setFontSize] = useState(16);
   const [editing, setEditing] = useState(null);
   const rows = doc ? transactions(doc) : [];
   const serials = new Map(rows.map((t, i) => [t.id, i + 1]));
