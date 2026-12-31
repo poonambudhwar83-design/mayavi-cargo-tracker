@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {subjectOptions,subjectRows,mergeSubject,duplicatePaper,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
 import {codes,componentGrade} from '../lib/componentGrade.mjs';
 import {starGap,combinedScience} from '../lib/starGap.mjs';
@@ -64,9 +64,26 @@ export default function PaperNotes(){
     }).catch(e=>{if(active)setLoadError(e.message)});
     return ()=>{active=false};
   },[]);
-  function choose(nextSubject,nextSheet){
+  const saveRef=useRef(null);
+  const [syncError,setSyncError]=useState('');
+  useEffect(()=>{
+    if(!subject || sheet!=='papers' || subject==='Maths')return;
+    let active=true;
+    async function sync(){
+      try{
+        const latest=await request('mcq');
+        if(!active)return;
+        setSheets(prev=>latest.revision>prev.mcq.revision?{...prev,mcq:latest}:prev);
+        setSyncError('');
+      }catch{if(active)setSyncError('MCQ refresh failed. Showing last loaded marks.');}
+    }
+    void sync();
+    window.addEventListener('focus',sync);
+    return ()=>{active=false;window.removeEventListener('focus',sync);};
+  },[subject,sheet]);
+  async function choose(nextSubject,nextSheet){
     if(subject===nextSubject && sheet===nextSheet)return;
-    if(dirty && !confirm('Discard unsaved changes to '+subject+' '+(sheet==='mcq'?'MCQ':'Extended')+'?'))return;
+    if(dirty && !(await saveRef.current?.()))return;
     setDirty(false);
     setSubject(nextSubject);
     setSheet(nextSheet);
@@ -87,9 +104,10 @@ export default function PaperNotes(){
         {key==='mcq'?'MCQ':'Extended'}
       </button>)}
     </div>
-    {subject ? <Results key={sheet+':'+subject} sheet={sheet} subject={subject}
+    {syncError && sheet==='papers' && <p role="alert">{syncError}</p>}
+    {subject ? <Results saveRef={saveRef} key={sheet+':'+subject} sheet={sheet} subject={subject}
       busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty}
-      others={subjectRows(sheets[sheet==='mcq'?'papers':'mcq'].papers,subject)} data={sheets[sheet]} onSaved={data=>setSheets({...sheets,[sheet]:data})}/>
+      others={subjectRows(sheets[sheet==='mcq'?'papers':'mcq'].papers,subject)} data={sheets[sheet]} onSaved={data=>setSheets(prev=>({...prev,[sheet]:data}))}/>
       : <p>Choose a subject to see MCQ and Extended papers.</p>}
   </section>;
 }
@@ -101,7 +119,7 @@ function paperYears(papers){
   return [...years].sort((a,b)=>Number(b)-Number(a));
 }
 
-function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
+function Results({saveRef,others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
   const mcq=sheet==='mcq';
   const science=!mcq && ['Chemistry','Physics','Bio'].includes(subject);
   const years=paperYears(data.papers);
@@ -138,10 +156,11 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
       const saved=await request(sheet,{revision:data.revision,papers,allowDuplicates:!!duplicate});
       onSaved({papers,revision:saved.revision});
       // Keep edits made during the request queued against the new revision.
-      if(edits.current===version)setDirty(false);
+      if(edits.current===version){setDirty(false);return true;}
     }catch(e){setError(e.message||'Save failed. Please try again.');}
     finally{saving.current=false;setBusy(false);}
   }
+  useImperativeHandle(saveRef,()=>save);
   useEffect(()=>{
     if(!dirty || busy || validation || error)return;
     const version=edits.current;
@@ -194,9 +213,9 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
         {science&&<>
           <td>{combined.ambiguous?'Multiple matches':combined.marks!=null?
             <>{combined.marks} · <Grade inline mcq subject={subject}
-              row={{...empty(),subject,year:r.year,session:r.session,marks:combined.marks,total:'40'}}/> <small>{combined.auto?'Saved':'Manual'}</small></>:'—'}</td>
+              row={{...empty(),subject,year:r.year,session:r.session,marks:combined.marks,total:'40'}}/> <small>{combined.auto?'Saved':'Manual'}</small></>:r.year&&r.session?'No matching MCQ':'—'}</td>
           <td>{combined.score!=null?<strong>{combined.score} ({(combined.score/1.6).toFixed(2)}%)</strong>:'—'}</td>
-          <td><strong>{combined.grade||'—'}</strong></td>
+          <td><strong>{combined.grade||'—'}</strong>{combined.provisional&&<small> Provisional</small>}</td>
         </>}
         <StarCell combined={combined} row={r} subject={subject} mcq={mcq} busy={false}
           others={subject==='Maths'?rows.filter((_,j)=>j!==i):others}
@@ -206,7 +225,7 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
         }}>Remove</button></td>
       </tr>})}</tbody>
     </table></div>
-    {science?<p>Saved MCQ marks match the subject, year and exam session. The estimated grade compares MCQ × 1.5 + Extended × 1.25 with the weighted paper thresholds. A/B means variants differ. Add Practical / ATP in A* gap for the full estimate out of 200.</p>:<p>Open A* gap for the combined estimate out of 200. A range covers different paper combinations. A single matching saved score is used unless you enter your own.</p>}
+    {science?<p>MCQ marks match the subject, year and exam session. Blank totals use 40 for MCQ and 80 for Extended in the estimate. Unfinished papers are provisional. The estimated grade compares MCQ × 1.5 + Extended × 1.25 with the weighted paper thresholds. A/B means variants differ. Add Practical / ATP in A* gap for the full estimate out of 200.</p>:<p>Open A* gap for the combined estimate out of 200. A range covers different paper combinations. A single matching saved score is used unless you enter your own.</p>}
     <p>Cambridge IGCSE component grades · {codes[subject]} · A is the highest paper grade. A/B means the grade varies by paper code. Click a grade for thresholds. N/A means no matching table or paper.</p>
   </section>;
 }
