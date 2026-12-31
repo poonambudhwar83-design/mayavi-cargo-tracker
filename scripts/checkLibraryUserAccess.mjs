@@ -37,7 +37,7 @@ const sidebar=readFileSync('app/MayaviSidebar.js','utf8');
 const libraryApi=readFileSync('app/api/library-management/route.js','utf8');
 const expenseApi=readFileSync('app/api/library-expenses/route.js','utf8');
 assert.ok(auth.includes("'admin_set_password'"));
-assert.ok(auth.includes('if(user.branch_scope)return json('));
+assert.ok(auth.includes('!user.password_hash||!verifyPassword('));
 assert.ok(auth.includes('sessionVersion:'));
 assert.ok(ui.includes('const libraryLogin='));
 assert.ok(ui.includes('libraryLogin\n    ?<LibraryDashboard initialTab="seats"/>'));

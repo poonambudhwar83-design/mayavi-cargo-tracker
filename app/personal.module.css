@@ -1,0 +1,116 @@
+.root {
+  padding: clamp(12px, 2vw, 30px);
+  background: #f3f7fc;
+  color: #153052;
+  font: 14px/1.45 system-ui;
+  min-height: 80vh;
+  max-width: 100%;
+  min-width: 0;
+}
+.root fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.root section {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.root article,
+.root details {
+  background: white;
+  padding: 16px;
+  border: 1px solid #dae4ee;
+  border-radius: 12px;
+  flex: 1;
+  white-space: nowrap;
+}
+.root strong {
+  display: block;
+  font-size: 20px;
+  margin-top: 4px;
+}
+.root button,
+.pick,
+.root select,
+.root input,
+.root textarea {
+  border: 1px solid #bacbdb;
+  padding: 10px;
+  border-radius: 8px;
+  background: white;
+  color: #163155;
+  font: inherit;
+  max-width: 100%;
+}
+.root button,
+.pick,
+.root summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pick,
+.root button:last-child {
+  background: #145493;
+  color: white;
+}
+.pick {
+  position: relative;
+  overflow: hidden;
+}
+.pick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.pick:focus-within {
+  outline: 2px solid #1674ba;
+}
+.root button:disabled,
+.pick:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.grid {
+  max-height: 62vh;
+  overflow: auto;
+  border: 1px solid #d6e0eb;
+  border-radius: 10px;
+}
+.grid table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.grid th,
+.grid td {
+  padding: 9px;
+  border: solid #ccd8e6;
+  border-width: 0 1px 1px 0;
+  background: inherit;
+  min-width: 96px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grid th {
+  position: sticky;
+  top: 0;
+  background: #173c62;
+  color: white;
+  text-align: left;
+  z-index: 1;
+}
+.grid textarea {
+  min-width: 165px;
+  background: transparent;
+  padding: 6px;
+}
+.grid textarea:read-only {
+  border-color: transparent;
+  resize: none;
+}

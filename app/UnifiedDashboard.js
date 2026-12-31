@@ -16,23 +16,11 @@ import BranchLoadsDashboard from './BranchLoadsDashboard.js';
 import JEPOTrackingDashboard from './JEPOTrackingDashboard.js';
 import HaryanaAdminDashboard from './HaryanaAdminDashboard.js';
 
-const FALLBACK_USERS=[
-  {username:'admin',displayName:'Admin',role:'admin',passwordSet:false},
-  {username:'ashok',displayName:'Ashok',role:'employee',branchScope:'STOCKS',passwordSet:true},
-  {username:'renu',displayName:'Renu',role:'employee',passwordSet:false},
-  {username:'sumit',displayName:'Sumit',role:'employee',passwordSet:false},
-  {username:'mandeep',displayName:'Mandeep',role:'employee',passwordSet:false},
-  {username:'parvesh',displayName:'Parvesh',role:'employee',passwordSet:false},
-  {username:'rahul',displayName:'Rahul',role:'employee',passwordSet:false},
-  {username:'sonu',displayName:'Sonu',role:'employee',passwordSet:false},
-  {username:'jind',displayName:'Jind',role:'employee',branchScope:'JIND',passwordSet:false},
-  {username:'karnal',displayName:'Karnal',role:'employee',branchScope:'KARNAL',passwordSet:false},
-  {username:'haryanaadmin',displayName:'Haryana Admin',role:'haryana_admin',branchScope:'HARYANA',passwordSet:false},
-  {username:'accounts',displayName:'Accounts',role:'employee',branchScope:'ACCOUNTS',passwordSet:false},
-  {username:'haryana',displayName:'Haryana',role:'employee',branchScope:'LIBRARY',passwordSet:false},
-  {username:'joya',displayName:'Joya',role:'employee',branchScope:'STUDY_NOTES',passwordSet:false}
-];
+import dynamic from 'next/dynamic';
+import {owner} from '../lib/personalAccounts.mjs';
 const LOCAL_SHIPMENT_KEY='mayavi_v3_shipments';
+const PersonalAccounts=dynamic(()=>import('./PersonalAccounts'),{ssr:false});
+const personalLink=session=>owner(session)&&new URLSearchParams(window.location.search).get('tab')==='personal-accounts';
 
 const modalBack={position:'fixed',inset:0,zIndex:1000,background:'rgba(15,23,42,.55)',display:'flex',alignItems:'center',justifyContent:'center',padding:16,overflowY:'auto'};
 const modalCard={position:'relative',width:'min(460px,100%)',maxHeight:'calc(100dvh - 32px)',overflowY:'auto',overscrollBehavior:'contain',margin:'auto',background:'#fff',borderRadius:18,padding:22,boxSizing:'border-box',boxShadow:'0 18px 55px rgba(0,0,0,.28)'};
@@ -45,7 +33,7 @@ function clearStaleShipmentBackup(){try{localStorage.removeItem(LOCAL_SHIPMENT_K
 export default function UnifiedDashboard(){
   const [session,setSession]=useState(null);
   const [selectedDashboard,setSelectedDashboard]=useState('AIR_CARGO');
-  const [users,setUsers]=useState(FALLBACK_USERS);
+  const [users,setUsers]=useState([]);
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [showPassword,setShowPassword]=useState(false);
@@ -68,11 +56,8 @@ export default function UnifiedDashboard(){
   const [manageBusy,setManageBusy]=useState(false);
   const [manageNote,setManageNote]=useState('');
 
-  const selected=useMemo(()=>users.find(u=>u.username===username),[users,username]);
   const managedSelected=useMemo(()=>users.find(u=>u.username===targetUsername),[users,targetUsername]);
   const managingMainAdmin=managedSelected?.role==='admin';
-  const branchNeedsAdminPassword=Boolean(selected&&!selected.passwordSet&&selected.branchScope);
-  const firstLogin=Boolean(selected&&!selected.passwordSet&&!branchNeedsAdminPassword);
   const managedUsers=useMemo(()=>users.filter(u=>u.username).sort((a,b)=>a.displayName.localeCompare(b.displayName)),[users]);
 
   async function loadUsers(){
@@ -93,7 +78,8 @@ export default function UnifiedDashboard(){
           // DashboardClient paints it immediately while the server list loads.
           // An explicit new login still clears any previous user's local cache.
           setSession(data.session);
-          if(data.session.role==='haryana_admin')setSelectedDashboard('HARYANA');
+          if(personalLink(data.session))setSelectedDashboard('PERSONAL_ACCOUNTS');
+          else if(data.session.role==='haryana_admin')setSelectedDashboard('HARYANA');
           else if(data.session.branchScope==='STOCKS')setSelectedDashboard('STOCKS');
           else if(data.session.branchScope==='STUDY_NOTES')setSelectedDashboard('NOTES');
           else if(data.session.branchScope==='ACCOUNTS')setSelectedDashboard('ACCOUNT');
@@ -130,14 +116,14 @@ export default function UnifiedDashboard(){
   },[session?.username,session?.sessionVersion]);
 
   async function login(){
-    if(!username){setNote('Please select your name.');return}
+    if(!username){setNote('Enter your username.');return}
     if(password.length<4){setNote('Password must be at least 4 characters.');return}
     setBusy(true);setNote('');
     try{
       const res=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username,password})});
       const data=await res.json();
       if(!data.ok)throw new Error(data.error||'Login failed.');
-      clearStaleShipmentBackup();setSession(data.session);setSelectedDashboard(data.session.role==='haryana_admin'?'HARYANA':data.session.branchScope==='STOCKS'?'STOCKS':data.session.branchScope==='STUDY_NOTES'?'NOTES':data.session.branchScope==='ACCOUNTS'?'ACCOUNT':data.session.branchScope==='LIBRARY'?'LIBRARY_SEATS':data.session.branchScope?'BRANCH_LOADS':'AIR_CARGO');setPassword('');setShowPassword(false);
+      clearStaleShipmentBackup();setSession(data.session);setSelectedDashboard(personalLink(data.session)?'PERSONAL_ACCOUNTS':data.session.role==='haryana_admin'?'HARYANA':data.session.branchScope==='STOCKS'?'STOCKS':data.session.branchScope==='STUDY_NOTES'?'NOTES':data.session.branchScope==='ACCOUNTS'?'ACCOUNT':data.session.branchScope==='LIBRARY'?'LIBRARY_SEATS':data.session.branchScope?'BRANCH_LOADS':'AIR_CARGO');setPassword('');setShowPassword(false);
       await loadUsers().catch(()=>{});
     }catch(e){setNote(e.message||'Login failed.')}finally{setBusy(false)}
   }
@@ -149,12 +135,7 @@ export default function UnifiedDashboard(){
   }
 
   function forgotPassword(){
-    if(!username){setNote('Select your name first, then press Forgot Password.');return}
-    if(selected?.role==='admin'){
-      setNote('Admin password is never displayed or recoverable. If you can still login, use Change My Password. Otherwise a secure database reset is required.');
-      return;
-    }
-    setNote(`${selected?.displayName||'User'}: please ask Admin to reset your password. Admin can set a new password or enable fresh password setup for your next login.`);
+    setNote('Ask Admin to assign a new password. Main Admin recovery requires a secure database reset.');
   }
 
   function closeChange(){
@@ -237,6 +218,8 @@ export default function UnifiedDashboard(){
       ?<StocksDashboard/>
     :session?.role==='admin'&&selectedDashboard==='PAPER_NOTES'
       ?<PaperNotes/>
+    :owner(session)&&selectedDashboard==='PERSONAL_ACCOUNTS'
+      ?<PersonalAccounts/>
     :session?.role==='admin'&&selectedDashboard==='PERSONAL_DAILY_EXPENSES'
       ?<PersonalDailyExpensesDashboard/>
     :session?.role==='admin'&&selectedDashboard==='EXPORT_PROFIT'
@@ -264,6 +247,7 @@ export default function UnifiedDashboard(){
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT PROFIT SHEET</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_SUMMARY')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY CUSTOMER SUMMARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('STOCKS')} style={{...topAccountButton,background:selectedDashboard==='STOCKS'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS</button>}
+      {owner(session)&&<button onClick={()=>setSelectedDashboard('PERSONAL_ACCOUNTS')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_ACCOUNTS'?'#dbeafe':'#fff',color:'#17419b'}}>Personal Accounts</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_DAILY_EXPENSES')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_DAILY_EXPENSES'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL DAILY EXPENSES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PAPER_NOTES')} style={{...topAccountButton,background:selectedDashboard==='PAPER_NOTES'?'#dbeafe':'#fff',color:'#17419b'}}>NOTES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('EXPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='EXPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>EXPORT PROFIT SHEET</button>}
@@ -332,22 +316,17 @@ export default function UnifiedDashboard(){
     <section className="loginCard">
       <div className="eyebrow">MAYAVI CARGO • SECURE ACCESS</div>
       <h1>MAWB Tracker Login</h1>
-      <p>Everyone uses this same link. Select your name and enter your password.</p>
-      <label>YOUR NAME</label>
-      <select value={username} onChange={e=>{setUsername(e.target.value);setPassword('');setShowPassword(false);setNote('')}}>
-        <option value="">Select name</option>
-        {users.map(u=><option key={u.username} value={u.username}>{u.displayName}{u.role==='admin'?' (Admin)':u.role==='haryana_admin'?' (Haryana Admin)':''}</option>)}
-      </select>
-      <label>{firstLogin?'SET YOUR PASSWORD':'PASSWORD'}</label>
+      <p>Sign in with the username and password assigned by Admin.</p>
+      <label htmlFor="mayavi-user">USERNAME</label>
+      <input id="mayavi-user" autoComplete="username" value={username} onChange={e=>{setUsername(e.target.value);setNote('')}} placeholder="Enter username"/>
+      <label>PASSWORD</label>
       <div style={{display:'flex',gap:8,alignItems:'stretch'}}>
-        <input style={{flex:1,minWidth:0}} type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==='Enter'&&login()} placeholder={firstLogin?'Choose password on first login':'Enter password'} autoComplete={firstLogin?'new-password':'current-password'}/>
+        <input style={{flex:1,minWidth:0}} type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==='Enter'&&login()} placeholder="Enter password" autoComplete="current-password"/>
         <button type="button" onClick={()=>setShowPassword(v=>!v)} style={{width:84,padding:'0 10px'}}>{showPassword?'HIDE':'SHOW'}</button>
       </div>
-      {firstLogin&&<div className="firstLogin">First login: this password will become your permanent Mayavi password.</div>}
-      {branchNeedsAdminPassword&&<div className="firstLogin">For branch employees, Admin must assign a password in Manage User Passwords.</div>}
       {note&&<div className="loginNote">{note}</div>}
-      <button disabled={busy} onClick={login}>{busy?'CHECKING…':firstLogin?'SET PASSWORD & LOGIN':'LOGIN'}</button>
-      {!firstLogin&&<button type="button" onClick={forgotPassword} style={{marginTop:8,background:'transparent',color:'#174f96',border:'none',textDecoration:'underline',cursor:'pointer'}}>FORGOT PASSWORD?</button>}
+      <button disabled={busy} onClick={login}>{busy?'CHECKING…':'LOGIN'}</button>
+      {<button type="button" onClick={forgotPassword} style={{marginTop:8,background:'transparent',color:'#174f96',border:'none',textDecoration:'underline',cursor:'pointer'}}>FORGOT PASSWORD?</button>}
       <small>Saved passwords are never displayed from the database. You can show what you are typing, change your own password after login, and Admin can reset employee passwords.</small>
     </section>
   </main>;

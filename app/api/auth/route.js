@@ -39,7 +39,7 @@ async function adminSession(request,sql){
 export async function GET(request){
   try{
     const sql=db(),session=await activeSession(request,sql);
-    const users=await sql`SELECT username,display_name,role,branch_scope,password_hash IS NOT NULL AS password_set FROM mayavi_users WHERE is_active=true ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,id`;
+    const users=session?.role==='admin'?await sql`SELECT username,display_name,role,branch_scope,password_hash IS NOT NULL AS password_set FROM mayavi_users WHERE is_active=true ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,id`:[];
     const headers=session?{}:{'set-cookie':clearSessionCookie()};
     return json({ok:true,authenticated:Boolean(session),session,
       users:users.map(u=>({username:u.username,displayName:u.display_name,
@@ -102,7 +102,7 @@ export async function POST(request){
       }
       if(action==='admin_reset_password'){
         await sql`UPDATE mayavi_users SET password_salt=NULL,password_hash=NULL,session_version=session_version+1,updated_at=now() WHERE username=${target.username}`;
-        const instruction=target.branch_scope?'Admin must set a new password before the employee can log in.':'Employee can choose a fresh password at next login.';
+        const instruction='Admin must set a new password before the employee can log in.';
         return json({ok:true,message:target.display_name+': password reset. '+instruction,passwordSet:false});
       }
       const newPassword=String(body?.newPassword||'');
@@ -114,28 +114,18 @@ export async function POST(request){
 
     const username=normalizeUsername(body?.username||body?.name||'');
     const password=String(body?.password||'');
-    if(!username)return json({ok:false,error:'Select your name.'},400);
+    if(!username)return json({ok:false,error:'Enter your username.'},400);
     if(password.length<4)return json({ok:false,error:'Password must be at least 4 characters.'},400);
 
     const sql=db();
     const [user]=await sql`SELECT username,display_name,role,password_salt,password_hash,is_active,branch_scope,session_version FROM mayavi_users WHERE lower(username)=lower(${username}) LIMIT 1`;
-    if(!user||!user.is_active)return json({ok:false,error:'This user is not enabled for Mayavi Cargo.'},403);
-
-    let firstSetup=false;
-    if(!user.password_hash){
-      // These finance-only branch accounts require the admin to assign the
-      // first password. A public first-claim login must not own their ledger.
-      if(user.branch_scope)return json({ok:false,error:'Admin must assign your first branch password in Manage User Passwords.'},403);
-      const {salt,hash}=hashPassword(password);
-      await sql`UPDATE mayavi_users SET password_salt=${salt},password_hash=${hash},updated_at=now() WHERE username=${user.username}`;
-      firstSetup=true;
-    }else if(!verifyPassword(password,user.password_salt,user.password_hash)){
-      return json({ok:false,error:'Incorrect password.'},403);
+    if(!user?.is_active||!user.password_hash||!verifyPassword(password,user.password_salt,user.password_hash)){
+      return json({ok:false,error:'Invalid credentials or inactive account. Contact Admin for access.'},403);
     }
 
     const session={username:user.username,displayName:user.display_name,role:user.branch_scope==='HARYANA'&&user.username==='haryanaadmin'?'haryana_admin':user.role==='admin'?'admin':'employee',branchScope:user.branch_scope||'',sessionVersion:Number(user.session_version||0)};
     const token=createSessionToken(session);
-    return json({ok:true,authenticated:true,firstSetup,session},200,{'set-cookie':sessionCookie(token)});
+    return json({ok:true,authenticated:true,session},200,{'set-cookie':sessionCookie(token)});
   }catch(e){
     return json({ok:false,error:e?.message||String(e)},503);
   }

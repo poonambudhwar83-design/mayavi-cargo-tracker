@@ -1,5 +1,5 @@
 module.exports = {
-  serverExternalPackages: ['@sparticuz/chromium','puppeteer-core','tesseract.js','tesseract.js-core','wasm-feature-detect','bmp-js','pdfjs-dist'],
+  serverExternalPackages: ['@e965/xlsx','@sparticuz/chromium','puppeteer-core','tesseract.js','tesseract.js-core','wasm-feature-detect','bmp-js','pdfjs-dist'],
   outputFileTracingIncludes: {
     '/api/eici-bill': ['./node_modules/pdfjs-dist/legacy/build/**/*','./node_modules/pdfjs-dist/standard_fonts/**/*','./node_modules/pdfjs-dist/cmaps/**/*'],
     '/api/stocks-old-report-files': ['./node_modules/pdfjs-dist/legacy/build/**/*','./node_modules/pdfjs-dist/standard_fonts/**/*','./node_modules/pdfjs-dist/cmaps/**/*'],
