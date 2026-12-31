@@ -434,3 +434,28 @@ test("wrapped NEFT names and fully reconciled bank summary", async () => {
     2,
   );
 });
+
+test("balance analysis uses wrapped bank names across reloads and preserves manual remarks", async () => {
+  const { balances, applyStatementDefaults } =
+    await import("../lib/personalAccounts.mjs");
+  const entries = Array.from({ length: 14 }, (_, i) => ({
+    id: String(i),
+    note: "IMPS/" + (100000 + i) + "/ICI-XX000-R\n ITU ./Family",
+    fields: [i < 3 ? "" : "Ritu", i < 3 ? "RITU" : "Ritu", ""],
+    credit: 10000000,
+    debit: 0,
+  }));
+  entries.push({
+    id: "a",
+    note: "NEFT*K\n APIL BUDHWAR*B",
+    fields: ["K APIL BUDHWAR", "existing remark", ""],
+    credit: 500000000,
+    debit: 0,
+  });
+  const doc = { defaultsVersion: 3, sheets: [{ items: entries }] };
+  const [ritu, kapil] = balances(transactions(applyStatementDefaults(doc)));
+  assert.equal(ritu.rows.length, 14);
+  assert.equal(ritu.credit, 140000000);
+  assert.equal(kapil.credit, 500000000);
+  assert.equal(kapil.rows[0].fields[1], "existing remark");
+});

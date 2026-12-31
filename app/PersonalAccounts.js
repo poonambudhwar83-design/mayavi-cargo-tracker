@@ -245,7 +245,7 @@ function Review({ doc, submit }) {
     </form>
   );
 }
-function BalanceAnalysis({ doc, months, serials, dirty }) {
+function BalanceAnalysis({ doc, months, serials, dirty, refreshBalances }) {
   const [period, setPeriod] = useState(""),
     [person, setPerson] = useState(""),
     [all, setAll] = useState(false);
@@ -262,15 +262,24 @@ function BalanceAnalysis({ doc, months, serials, dirty }) {
   );
   return (
     <div className={styles.analysis}>
-      <h2>Balance Analysis</h2>
+      <section style={{ alignItems: "center" }}>
+        <h2>Balance Analysis</h2>
+        <button onClick={refreshBalances} disabled={dirty}>
+          Refresh balances
+        </button>
+        <span>
+          {transactions(doc).length} transactions · {doc.review?.length || 0}{" "}
+          awaiting review · Revision {doc.version}
+        </span>
+      </section>
       <p>
         Net balance = received minus paid back. Every debit to a person counts
         as paid back here. A negative balance means you sent more than you
         received.
       </p>
       <p>
-        Names are grouped by the person in the Name column. Select a name to
-        check individual transfers. {dirty ? "Includes unsaved edits. " : ""}
+        Entries use Name, or Details when Name is blank. Select a name to check
+        individual transfers. {dirty ? "Includes unsaved edits. " : ""}
         {doc.review?.length
           ? doc.review.length + " rows awaiting review are excluded."
           : ""}
@@ -470,6 +479,25 @@ export default function PersonalAccounts() {
     setPreview(false);
     setModified((current) => new Set(current).add(target));
   }, []);
+  function refreshBalances() {
+    if (dirty) {
+      // Keep local drafts and their revision together for conflict detection.
+      setAnalysis(true);
+      message(
+        "Showing your edits. Save all changes in Transactions before refreshing balances.",
+      );
+      return;
+    }
+    run(async () => {
+      const { doc: latest } = await api("?id=" + encodeURIComponent(doc.id));
+      if (latest.id !== doc.id || latest.version < doc.version)
+        throw Error("Could not verify the latest statement. Please retry.");
+      if (latest.version !== doc.version) setSavedRows(new Set());
+      setDoc(latest);
+      setAnalysis(true);
+      message("Balances refreshed from the saved statement.");
+    });
+  }
   async function saveRow(rowId) {
     const row = rows.find((r) => r.id === rowId);
     if (!row || !modified.has(rowId)) return;
@@ -614,7 +642,7 @@ export default function PersonalAccounts() {
             <button aria-pressed={!analysis} onClick={() => setAnalysis(false)}>
               Transactions
             </button>
-            <button aria-pressed={analysis} onClick={() => setAnalysis(true)}>
+            <button aria-pressed={analysis} onClick={refreshBalances}>
               Balance Analysis
             </button>
             <span>{doc.title}</span>
@@ -632,6 +660,7 @@ export default function PersonalAccounts() {
             months={months}
             serials={serials}
             dirty={dirty}
+            refreshBalances={refreshBalances}
           />
         ) : !doc || locked ? (
           <p>
