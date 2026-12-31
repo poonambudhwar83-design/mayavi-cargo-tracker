@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {analyze,summary,market} from '../lib/niftyAnalysis.mjs';
+import {indices,analyze,summary,market} from '../lib/niftyAnalysis.mjs';
 
 const fmt=n=>n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const colors={Bullish:'#bbf7d0',Bearish:'#fecaca',Sideways:'#fef08a'};
@@ -30,7 +30,7 @@ function Chart({title,rows,series,lines=false}) {
   const min=lines?Math.floor(Math.min(...values)):Math.min(...values,0);
   const max=Math.max(min+1,...values);
   const y=v=>144-125*(v-min)/(max-min);
-  const x=i=>69+i*31;
+  const x=i=>69+i*279/(data.length-1);
   return <div style={panel}>
     <strong>{title}</strong>
     <div style={{fontSize:13,marginTop:6}}>{series.map(([key,color])=>
@@ -48,12 +48,14 @@ function Chart({title,rows,series,lines=false}) {
             <rect x={x(i)-9} width="18" y={Math.min(y(0),y(r[key]))} height={Math.abs(y(0)-y(r[key]))}/>}
         </g>)}
       </g>)}
-      {data.map((r,i)=>i%2===1&&<text key={r.date} x={x(i)} y="166" fontSize="12" textAnchor="middle">{r.date.slice(5).split('-').reverse().join('/')}</text>)}
+      {data.map((r,i)=>(data.length-1-i)%Math.ceil(data.length/5)===0&&<text key={r.date} x={x(i)} y="166" fontSize="12" textAnchor="middle">{r.date.slice(5).split('-').reverse().join('/')}</text>)}
     </svg>
   </div>;
 }
 
-export default function NiftyAnalysis() {
+export default function NiftyAnalysis({bank=false}) {
+  const {title,spot,sessions}=bank?indices.BANKNIFTY:indices.NIFTY;
+  const endpoint=bank?'/api/stocks-nifty?index=BANKNIFTY':'/api/stocks-nifty';
   const [data,setData]=useState(null);
   const [limit,setLimit]=useState('50');
   const [attempt,setAttempt]=useState(0);
@@ -66,7 +68,7 @@ export default function NiftyAnalysis() {
       pending=true;
       wasLive=clock.live;
       try {
-        const res=await fetch('/api/stocks-nifty',{cache:'no-store',signal:controller.signal});
+        const res=await fetch(endpoint,{cache:'no-store',signal:controller.signal});
         const body=await res.json();
         if (!res.ok) setData({notice:body.error||'Refresh unavailable.'});
         else setData(body);
@@ -79,14 +81,14 @@ export default function NiftyAnalysis() {
     const visible=()=>{if(!document.hidden)refresh(true);};
     document.addEventListener('visibilitychange',visible);
     return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
-  },[attempt]);
+  },[attempt,endpoint]);
   const valid=limit!=='' && Number.isFinite(+limit) && +limit>=0;
   const threshold=valid?+limit:50;
   const rows=(data?.history||[]).map(r=>analyze(r,threshold));
-  const cards=summary(rows);
+  const cards=summary(rows,sessions);
   return <section style={{padding:12,color:'#172554',background:'#f4f7fb',minWidth:0,fontVariantNumeric:'tabular-nums'}}>
     <div style={{display:'flex',alignItems:'center',gap:14,flexWrap:'wrap'}}>
-      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>NIFTY Analysis</h2>Groww · NSE NIFTY 50 spot · IST</div>
+      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>{title} Analysis</h2>Groww · NSE {spot} spot · IST</div>
       <label>Trend threshold ± <input type="number" min="0" step="any" value={limit} onChange={e=>setLimit(e.target.value)}
         style={{padding:8,width:82}}/> points</label>
       <button style={{...panel,cursor:'pointer'}} onClick={()=>setAttempt(n=>n+1)}>Refresh</button>
@@ -96,7 +98,7 @@ export default function NiftyAnalysis() {
     {data?.notice&&<p role="alert" style={{...panel,background:'#fef3c7'}}>{data.notice}</p>}
     {data?.live&&<><h3>Today · Live</h3><p>Close shows the latest minute candle. This row is excluded from totals.</p>
       <DailyTable live rows={[analyze(data.live,threshold)]}/></>}
-    {cards?<><h3>Last 10 completed sessions</h3>
+    {cards?<><h3>Last {sessions} completed sessions</h3>
       <div style={grid}>{Object.entries(cards).map(([label,n])=><div style={panel} key={label}>
         <small>{label}</small><div style={{fontSize:23,fontWeight:700,marginTop:5}}>{label.endsWith('Days')?n:fmt(n)}</div>
       </div>)}</div>
@@ -106,6 +108,6 @@ export default function NiftyAnalysis() {
         <Chart title="Daily range" rows={rows} series={[['volatility','#6d28d9']]}/>
         <Chart title="Index levels" rows={rows} lines series={[['open','#0369a1'],['close','#c2410c']]}/>
       </div>
-    </>:data&&<p>Waiting for 10 verified daily candles.</p>}
+    </>:data&&<p>Waiting for {sessions} verified daily candles.</p>}
   </section>;
 }

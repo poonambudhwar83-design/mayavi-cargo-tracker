@@ -82,6 +82,10 @@
   },
   "crons": [
     {
+      "path": "/api/stocks-nifty?index=BANKNIFTY",
+      "schedule": "1-59/5 10-11 * * 1-5"
+    },
+    {
       "path": "/api/stocks-nifty",
       "schedule": "*/5 10-11 * * 1-5"
     },
