@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {subjectOptions,subjectRows,mergeSubject,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
+import {subjectOptions,subjectRows,mergeSubject,duplicatePaper,sessions,columns,empty,filled,problem,percent} from '../lib/paperNotes.mjs';
 import {codes,componentGrade} from '../lib/componentGrade.mjs';
 import {starGap} from '../lib/starGap.mjs';
 import css from './PaperNotes.module.css';
@@ -110,7 +110,9 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
     return ()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('click',leave,true)};
   },[dirty]);
   function change(next){setRows(next);setDirty(true);setError('');}
+  const duplicate=duplicatePaper(rows,subjectRows(data.papers,subject));
   async function save(){
+    if(duplicate)return;
     const i=rows.findIndex(r=>filled(r)&&problem(r));
     if(i>=0){setError('Row '+(i+1)+' • '+problem(rows[i]));return;}
     setBusy(true);
@@ -125,8 +127,11 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
     <header><h2>{subject} · {mcq?'MCQ':'Extended'} · Paper details</h2>
       <span role="status">{busy?'Saving…':dirty?'Unsaved changes':data.revision?'Saved':'New sheet'}</span>
       <button disabled={busy} onClick={()=>setRows([...rows,empty()])}>+ Add {mcq?'MCQ paper':'paper'}</button>
-      <button disabled={busy||!dirty} onClick={save}>Save notes</button>
+      <button disabled={busy||!dirty||!!duplicate} onClick={save}>Save notes</button>
     </header>
+    {duplicate&&<p role="alert" style={{color:'#ae2525'}}>
+      {duplicate.label} appears in rows {duplicate.first} and {duplicate.repeat}. Change the year or session, or remove the extra row.
+    </p>}
     {error&&<p role="alert" style={{color:'#ae2525'}}>{error}</p>}
     <datalist id="paper-status">{['Complete','Complete nahi hai','In progress','Pending'].map(t=><option key={t} value={t}/>)}</datalist>
     <div className={css.scroll} data-notes-grid=""><table>
@@ -143,13 +148,13 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
             change(rows.map((row,j)=>j===i?updated:row));
           };
           if(key==='session')return <td key={key}>
-            <select aria-label={title+' '+(i+1)} disabled={busy} value={r.session??''} onChange={edit}>
+            <select aria-invalid={duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r.session??''} onChange={edit}>
               <option value="">Select</option>
               {sessions.map(name=><option key={name} value={name}>{name}</option>)}
             </select>
           </td>;
           const Field=key==='remarks'?'textarea':'input';
-          return <td key={key}><Field aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
+          return <td key={key}><Field aria-invalid={key==='year' && duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
             placeholder={key==='remarks'?'Weak topics…':key==='year'?'YYYY':''}
             list={key==='status'?'paper-status':undefined}
             inputMode={key==='year'?'numeric':['marks','total'].includes(key)?'decimal':'text'}

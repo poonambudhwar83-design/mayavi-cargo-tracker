@@ -14,7 +14,7 @@ async function access(request){
  await sql.query(`CREATE TABLE IF NOT EXISTS ${table} (owner text PRIMARY KEY, papers jsonb NOT NULL, revision integer NOT NULL)`);
  return {sql,table,owner:s.username};
 }
-import {problem} from '../../../lib/paperNotes.mjs';
+import {problem,duplicatePaper} from '../../../lib/paperNotes.mjs';
 export async function GET(request){
  try{
   const a=await access(request);
@@ -29,6 +29,13 @@ export async function POST(request){
   if(!a)return reply({error:'Admin login required'},403);
   const {papers,revision}=await request.json().catch(()=>null)||{};
   if(!Number.isSafeInteger(revision)||!Array.isArray(papers)||papers.some(problem))return reply({error:'Check your entries'},400);
+  if(duplicatePaper(papers)){
+    const [previous]=revision===0?[]:await a.sql.query(`SELECT papers FROM ${a.table} WHERE owner=$1 AND revision=$2`,[a.owner,revision]);
+    if(revision===0 || previous){
+      const duplicate=duplicatePaper(papers,previous?.papers);
+      if(duplicate)return reply({error:duplicate.label+' already exists in this sheet. Edit the existing entry.'},409);
+    }
+  }
   const data=JSON.stringify(papers);
   const [saved]=revision===0
    ? await a.sql.query(`INSERT INTO ${a.table} (owner,papers,revision) VALUES ($1,$2::jsonb,1) ON CONFLICT DO NOTHING RETURNING revision`,[a.owner,data])

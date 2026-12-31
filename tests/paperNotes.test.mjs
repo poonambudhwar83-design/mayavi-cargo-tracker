@@ -66,3 +66,16 @@ test('Combined A* gaps use matching papers, weighting and option-specific cutoff
  assert.equal(starGap({...r,year:'2025',session:'Feb/March',total:'100',marks:'90',partner:'85'},'Maths',false).label,'5 short');
  assert.ok(problem({...r,practical:'41'}));
 });
+
+import {duplicatePaper} from '../lib/paperNotes.mjs';
+test('Year and session are unique within a subject and sheet',()=>{
+ const a={...empty(),subject:'Bio',year:'2025',session:'May/June'};
+ const b={...a,subject:' Biology ',marks:'25',remarks:'changed'};
+ assert.deepEqual(duplicatePaper([a,empty(),b],[a]),{first:1,repeat:3,label:'Bio 2025 May/June'});
+ assert.equal(duplicatePaper([a,{...a,subject:'Physics'},{...a,year:'2024'},{...a,session:'Oct/Nov'}]),undefined);
+ assert.equal(duplicatePaper([b],[a]),undefined);
+ assert.equal(duplicatePaper([{...a,session:''},{...a,session:undefined}]),undefined);
+ assert.equal(duplicatePaper([a,b],[a,b]),undefined);
+ assert.equal(duplicatePaper([a,b,a],[a,b]).repeat,3);
+ assert.ok(duplicatePaper([a,b],[a,{...b,year:'2024'}]));
+});

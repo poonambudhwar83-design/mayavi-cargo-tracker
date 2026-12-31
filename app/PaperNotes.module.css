@@ -27,3 +27,4 @@
 .star details[open]{min-width:165px;line-height:1.7}
 .star label{display:block;margin-top:6px;font-size:13px}
 .star input,.star select{display:block;max-width:170px}
+.sheet [aria-invalid="true"]{outline:2px solid #ae2525}
