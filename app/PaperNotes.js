@@ -93,8 +93,16 @@ export default function PaperNotes(){
   </section>;
 }
 
+function paperYears(papers){
+  const current=new Date().getFullYear();
+  const years=new Set(Array.from({length:current-2000+1},(_,i)=>String(current-i)));
+  for(const {year} of papers)if(year)years.add(String(year));
+  return [...years].sort((a,b)=>Number(b)-Number(a));
+}
+
 function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}){
   const mcq=sheet==='mcq';
+  const years=paperYears(data.papers);
   const [rows,setRows]=useState(()=>[...subjectRows(data.papers,subject),empty()]);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -147,18 +155,18 @@ function Results({others,sheet,subject,busy,setBusy,dirty,setDirty,data,onSaved}
             if(filled(updated))updated.subject=subject;
             change(rows.map((row,j)=>j===i?updated:row));
           };
-          if(key==='session')return <td key={key}>
-            <select aria-invalid={duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r.session??''} onChange={edit}>
+          if(key==='year'||key==='session')return <td key={key}>
+            <select aria-invalid={duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r[key]??''} onChange={edit}>
               <option value="">Select</option>
-              {sessions.map(name=><option key={name} value={name}>{name}</option>)}
+              {(key==='year'?years:sessions).map(name=><option key={name} value={name}>{name}</option>)}
             </select>
           </td>;
           const Field=key==='remarks'?'textarea':'input';
-          return <td key={key}><Field aria-invalid={key==='year' && duplicate?.repeat===i+1} aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
-            placeholder={key==='remarks'?'Weak topics…':key==='year'?'YYYY':''}
+          return <td key={key}><Field aria-label={title+' '+(i+1)} disabled={busy} value={r[key]}
+            placeholder={key==='remarks'?'Weak topics…':''}
             list={key==='status'?'paper-status':undefined}
-            inputMode={key==='year'?'numeric':['marks','total'].includes(key)?'decimal':'text'}
-            maxLength={key==='year'?4:2000}
+            inputMode={['marks','total'].includes(key)?'decimal':'text'}
+            maxLength={2000}
             onChange={edit}/></td>
         })}
         <td><strong>{problem(r)?'—':percent(r)}</strong></td>
