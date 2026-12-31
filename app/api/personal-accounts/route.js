@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readSession } from "../../../lib/mayaviAuth.js";
 import {
   owner,
+  applyStatementDefaults,
   transactions,
   checkFields,
 } from "../../../lib/personalAccounts.mjs";
@@ -86,10 +87,14 @@ async function handle(request) {
       const digest = createHash("sha256").update(bytes).digest("hex");
       const [saved] =
         await sql`SELECT data FROM mayavi_personal_statements WHERE owner=${s.username} AND digest=${digest}`;
-      if (saved) return reply({ doc: saved.data, duplicate: true });
+      if (saved)
+        return reply({
+          doc: applyStatementDefaults(saved.data),
+          duplicate: true,
+        });
       let doc;
       try {
-        doc = parse(bytes, randomUUID(), title);
+        doc = applyStatementDefaults(parse(bytes, randomUUID(), title));
       } catch (e) {
         return fail(e.message);
       }
@@ -106,13 +111,22 @@ async function handle(request) {
     const [record] =
       await sql`SELECT data FROM mayavi_personal_statements WHERE id=${id} AND owner=${s.username}`;
     if (!record) return fail("Statement unavailable", 404);
-    const doc = record.data;
+    const doc = applyStatementDefaults(record.data);
     if (request.method === "GET") return reply({ doc });
     if (request.headers.get("content-type") !== "application/json")
       return fail("JSON required");
-    const { version, edits, decisions } = await request.json(),
+    const { version, edits, decisions, rowId, fields } = await request.json(),
       rows = transactions(doc);
-    if (doc.review?.length && !edits) {
+    if (rowId !== undefined) {
+      const t = rows.find((r) => r.id === rowId);
+      if (!t) return fail("Unknown transaction");
+      try {
+        checkFields(t, fields);
+      } catch (e) {
+        return fail(e.message);
+      }
+      t.fields = fields;
+    } else if (doc.review?.length && !edits) {
       try {
         resolveRows(doc, decisions);
       } catch (e) {
@@ -137,7 +151,11 @@ async function handle(request) {
     const result =
       await sql`UPDATE mayavi_personal_statements SET data=${data}::jsonb,updated=now() WHERE owner=${s.username} AND id=${id} AND (data->>'version')::int=${doc.version - 1} AND (data->>'version')=${String(version)} RETURNING id`;
     return result.length
-      ? reply({ doc })
+      ? reply(
+          rowId !== undefined
+            ? { version: doc.version, rowId, fields }
+            : { doc },
+        )
       : fail("Newer changes saved. Reopen the statement.", 409);
   } catch {
     return fail("Personal statement storage unavailable.", 503);

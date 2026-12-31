@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import {
   transactions,
+  balances,
   summary,
   color,
   pending,
@@ -70,7 +71,72 @@ function renderPDF(doc) {
   }
   return previews.get(doc);
 }
-function StatementPreview({ doc, dirty }) {
+const StatementRow = memo(function StatementRow({
+  t,
+  cells,
+  serial,
+  edit,
+  setEditing,
+  changed,
+  saved,
+}) {
+  return (
+    <tr style={{ "--row": color(t) || "#fff" }}>
+      <td>
+        {serial}
+        <span className={t.credit ? styles.credit : styles.debit}>
+          {t.credit ? "Credit" : "Debit"}
+        </span>
+        <small>{money(t.credit || t.debit)}</small>
+        <span className={styles.person}>{t.fields[0]}</span>
+      </td>
+      {cells.map((c, i) => (
+        <td key={i}>{c?.w}</td>
+      ))}
+      {t.fields.map((v, i) => {
+        const inactive = i === (t.credit ? 2 : 1);
+        return (
+          <td key={i} className={styles.entry}>
+            {inactive ? (
+              <span aria-label="Not applicable">—</span>
+            ) : (
+              <textarea
+                aria-label={labels[i] + " " + t.id}
+                maxLength={32767}
+                value={v}
+                placeholder={i ? "Add remark" : "Enter name"}
+                onFocus={() => setEditing(t.id)}
+                onBlur={() => setEditing(null)}
+                onChange={(e) => edit(t.id, i, e.target.value)}
+              />
+            )}
+          </td>
+        );
+      })}
+      <td className={styles.actions}>
+        <button
+          type="button"
+          onClick={(event) => {
+            const input = event.currentTarget
+              .closest("tr")
+              .querySelectorAll("textarea")[1];
+            input.scrollIntoView({ block: "nearest", inline: "center" });
+            input.focus({ preventScroll: true });
+          }}
+        >
+          Edit
+        </button>
+        <button type="button" disabled={!changed} data-save={t.id}>
+          Save
+        </button>
+        <small aria-live="polite">
+          {changed ? "Unsaved" : saved ? "Saved ✓" : ""}
+        </small>
+      </td>
+    </tr>
+  );
+});
+function StatementPreview({ doc }) {
   const [link, setLink] = useState(""),
     [error, setError] = useState("");
   useEffect(() => {
@@ -94,34 +160,16 @@ function StatementPreview({ doc, dirty }) {
   }, [doc.id, doc.version]);
   return (
     <div className={styles.preview}>
-      <h2>Editable PDF · {doc.title}</h2>
+      <h2>PDF preview · {doc.title}</h2>
       <p>
-        {transactions(doc).length} transactions · Complete statement, all
-        months. Use the PDF toolbar to zoom, search or save a copy with your
-        edits. Upload that copy using <b>Upload Completed PDF</b> before
-        switching statements or saving table changes.
+        To save directly in Mayavi, use Edit here. For changes made inside the
+        PDF viewer, save a copy with the viewer toolbar and use Upload Completed
+        PDF.
       </p>
-      {!!doc.review?.length && (
-        <p>
-          <b>
-            Rows awaiting review are shown in yellow. Upload any PDF edits
-            before confirming the rows below. Review is required for final
-            Excel.
-          </b>
-        </p>
-      )}
-      {dirty && (
-        <p>
-          <b>
-            The PDF shows your last saved version. Saving table changes will
-            replace the preview.
-          </b>
-        </p>
-      )}
       {link ? (
         <iframe
           title="Complete editable statement"
-          src={link + "#zoom=page-width&toolbar=1"}
+          src={link + "#zoom=100&toolbar=1"}
         />
       ) : (
         <p role="status">{error || "Preparing complete PDF…"}</p>
@@ -193,20 +241,144 @@ function Review({ doc, submit }) {
           </div>
         );
       })}
-      <button type="submit">Confirm rows and refresh PDF</button>
+      <button type="submit">Confirm rows and refresh statement</button>
     </form>
   );
 }
+function BalanceAnalysis({ doc, months, serials, dirty }) {
+  const [period, setPeriod] = useState(""),
+    [person, setPerson] = useState(""),
+    [all, setAll] = useState(false);
+  const groups = balances(
+    transactions(doc).filter((t) => !period || t.month === period),
+  );
+  const displayed = all ? groups : groups.slice(0, 5);
+  const selected = displayed.find((g) => g.name === person);
+  const dates = new Map(
+    doc.sheets.flatMap((s) => {
+      const col = s.rows[s.header]?.findIndex((c) => /date|^dt$/i.test(c?.w));
+      return s.items.map((t) => [t.id, s.rows[t.row][col]?.w || "—"]);
+    }),
+  );
+  return (
+    <div className={styles.analysis}>
+      <h2>Balance Analysis</h2>
+      <p>
+        Net balance = received minus paid back. Every debit to a person counts
+        as paid back here. A negative balance means you sent more than you
+        received.
+      </p>
+      <p>
+        Names are grouped by the person in the Name column. Select a name to
+        check individual transfers. {dirty ? "Includes unsaved edits. " : ""}
+        {doc.review?.length
+          ? doc.review.length + " rows awaiting review are excluded."
+          : ""}
+      </p>
+      <section>
+        <select
+          aria-label="Analysis month"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+        >
+          <option value="">All months</option>
+          {months.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+        <button onClick={() => setAll(!all)}>
+          {all ? "Show five names" : "Show all names"}
+        </button>
+      </section>
+      <div className={styles.grid}>
+        <table aria-label="Person balances">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Entries</th>
+              <th>Received</th>
+              <th>Paid back</th>
+              <th>Net balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {displayed.map((g) => (
+              <tr
+                key={g.name}
+                style={{
+                  "--row": color({ note: g.name, fields: [""] }) || "#fff",
+                }}
+              >
+                <td>
+                  <button
+                    aria-pressed={person === g.name}
+                    onClick={() => setPerson(person === g.name ? "" : g.name)}
+                  >
+                    {g.name}
+                  </button>
+                </td>
+                <td>{g.rows.length}</td>
+                <td>{money(g.credit)}</td>
+                <td>{money(g.debit)}</td>
+                <td>
+                  <b className={g.net < 0 ? styles.debit : styles.credit}>
+                    {money(g.net)}
+                  </b>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {selected && (
+        <>
+          <h3>
+            {person} · {selected.rows.length} transactions
+          </h3>
+          <div className={styles.grid}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Sr. No.</th>
+                  <th>Date</th>
+                  <th>Details</th>
+                  <th>Received</th>
+                  <th>Paid back</th>
+                  <th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.rows.map((t) => (
+                  <tr key={t.id}>
+                    <td>{serials.get(t.id)}</td>
+                    <td>{dates.get(t.id)}</td>
+                    <td>{t.note}</td>
+                    <td>{t.credit ? money(t.credit) : "—"}</td>
+                    <td>{t.debit ? money(t.debit) : "—"}</td>
+                    <td>{t.fields[t.credit ? 1 : 2]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function PersonalAccounts() {
   const [doc, setDoc] = useState(null),
     [history, setHistory] = useState([]),
     [busy, setBusy] = useState(false),
-    [dirty, setDirty] = useState(false),
+    [modified, setModified] = useState(new Set()),
+    [savedRows, setSavedRows] = useState(new Set()),
     [msg, message] = useState(""),
     [q, search] = useState(""),
     [month, setMonth] = useState(""),
     [name, setName] = useState(""),
     [filter, setFilter] = useState("");
+  const dirty = modified.size > 0;
   async function run(fn) {
     setBusy(true);
     message("");
@@ -222,7 +394,11 @@ export default function PersonalAccounts() {
     setHistory((await api()).history);
   }
   useEffect(() => {
-    run(refresh);
+    run(async () => {
+      const { history } = await api();
+      setHistory(history);
+      if (history.length) select((await api("?id=" + history[0].id)).doc);
+    });
   }, []);
   useEffect(() => {
     if (!dirty) return;
@@ -234,15 +410,22 @@ export default function PersonalAccounts() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   function select(d) {
+    setAnalysis(false);
+    setPreview(false);
     setDoc(d);
     search("");
     setName("");
     setMonth("");
     setFilter("");
-    setDirty(false);
+    setModified(new Set());
+    setSavedRows(new Set());
   }
+  const [analysis, setAnalysis] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [fontSize, setFontSize] = useState(18);
   const [editing, setEditing] = useState(null);
   const rows = doc ? transactions(doc) : [];
+  const serials = new Map(rows.map((t, i) => [t.id, i + 1]));
   const uniques = (values) => [...new Set(values.filter(Boolean))].sort();
   const names = summary(rows)
     .map((g) => g.name)
@@ -253,6 +436,7 @@ export default function PersonalAccounts() {
     doc?.sheets.map((s) =>
       s.items.filter((t) => {
         const matches =
+          modified.has(t.id) ||
           t.id === editing ||
           ((!month || t.month === month) &&
             (!name ||
@@ -271,19 +455,39 @@ export default function PersonalAccounts() {
   const list = [...visible],
     missing = list.filter(pending).length;
   const total = (k) => money(list.reduce((a, t) => a + t[k], 0));
-  function edit(target, i, value) {
-    setDoc({
+  const edit = useCallback((target, i, value) => {
+    setDoc((doc) => ({
       ...doc,
       sheets: doc.sheets.map((s) => ({
         ...s,
         items: s.items.map((t) =>
-          t === target
+          t.id === target
             ? { ...t, fields: t.fields.map((v, j) => (i === j ? value : v)) }
             : t,
         ),
       })),
+    }));
+    setPreview(false);
+    setModified((current) => new Set(current).add(target));
+  }, []);
+  async function saveRow(rowId) {
+    const row = rows.find((r) => r.id === rowId);
+    if (!row || !modified.has(rowId)) return;
+    const result = await api("?id=" + doc.id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: doc.version, rowId, fields: row.fields }),
     });
-    setDirty(true);
+    if (result.rowId !== rowId || result.version !== doc.version + 1)
+      throw Error("Could not verify save. Reopen the statement.");
+    setDoc((current) => ({ ...current, version: result.version }));
+    setModified((current) => {
+      const next = new Set(current);
+      next.delete(rowId);
+      return next;
+    });
+    setSavedRows((current) => new Set(current).add(rowId));
+    message("Row " + serials.get(rowId) + " saved.");
   }
   async function save(edits) {
     if (!dirty && !edits) return doc;
@@ -295,8 +499,10 @@ export default function PersonalAccounts() {
         edits: edits || Object.fromEntries(rows.map((t) => [t.id, t.fields])),
       }),
     });
+    setPreview(false);
     setDoc(result.doc);
-    setDirty(false);
+    setSavedRows(new Set(modified));
+    setModified(new Set());
     message("Changes saved.");
     return result.doc;
   }
@@ -332,10 +538,11 @@ export default function PersonalAccounts() {
     download(d, await renderPDF(d), "pdf");
   }
   async function confirmRows(decisions) {
+    const saved = await save();
     const result = await api("?id=" + doc.id, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: doc.version, decisions }),
+      body: JSON.stringify({ version: saved.version, decisions }),
     });
     select(result.doc);
     message("All rows reviewed. Original values preserved.");
@@ -368,124 +575,37 @@ export default function PersonalAccounts() {
     <main className={styles.root}>
       <h1>Personal Accounts</h1>
       <fieldset disabled={busy}>
-        {locked && (
-          <form
-            autoComplete="off"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const field =
-                e.currentTarget.elements.namedItem("statementPassword");
-              const password = field.value;
-              field.value = "";
-              run(() => upload(locked, password));
-            }}
-          >
-            <p>
-              <b>{locked.name}</b> is protected. The password is used once on
-              the server. Saved statements and downloads do not keep the Excel
-              password protection.
-            </p>
-            <section>
-              <input
-                aria-label="Excel password"
-                type="password"
-                name="statementPassword"
-                autoComplete="off"
-                required
-                autoFocus
-                placeholder="Excel password"
-              />
-              <button type="submit">Unlock and import</button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLocked(null);
-                  message("");
-                }}
-              >
-                Cancel
-              </button>
-            </section>
-          </form>
+        {doc && !locked && (
+          <section className={styles.tabs}>
+            <button aria-pressed={!analysis} onClick={() => setAnalysis(false)}>
+              Transactions
+            </button>
+            <button aria-pressed={analysis} onClick={() => setAnalysis(true)}>
+              Balance Analysis
+            </button>
+            <span>{doc.title}</span>
+          </section>
         )}
-        <section>
-          <Picker
-            disabled={dirty || !!locked}
-            accept=".xls,.xlsx"
-            onPick={(f) => run(() => upload(f))}
-          >
-            Upload Excel
-          </Picker>
-          <select
-            aria-label="Saved statements"
-            disabled={dirty || !!locked}
-            value={doc?.id || ""}
-            onChange={(e) => {
-              const id = e.target.value;
-              run(async () => select(id ? (await api("?id=" + id)).doc : null));
-            }}
-          >
-            <option value="">Saved statements</option>
-            {history.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.title} · {new Date(h.updated).toLocaleString("en-IN")}
-              </option>
-            ))}
-          </select>
-          {doc && !locked && (
-            <>
-              <button disabled={!dirty} onClick={() => run(() => save())}>
-                Save changes
-              </button>
-              <button onClick={() => run(pdf)}>Download Editable PDF</button>
-              <Picker
-                disabled={dirty || !!locked}
-                accept=".pdf"
-                onPick={(f) => run(() => complete(f))}
-              >
-                Upload Completed PDF
-              </Picker>
-              <button
-                disabled={!!doc.review?.length}
-                onClick={() => run(async () => output(await save()))}
-              >
-                Download Final Excel
-              </button>
-            </>
-          )}
-        </section>
         <p role="status">
           {busy ? "Processing…" : msg}{" "}
           {dirty
             ? "Unsaved edits. Save before leaving or uploading another file."
             : ""}
         </p>
-        {doc && !locked && (
-          <StatementPreview
-            key={doc.id + "-" + doc.version}
+        {doc && !locked && analysis ? (
+          <BalanceAnalysis
             doc={doc}
+            months={months}
+            serials={serials}
             dirty={dirty}
           />
-        )}
-        {doc && !locked && !!doc.review?.length && (
-          <Review
-            key={doc.id}
-            doc={doc}
-            submit={(decisions) => run(() => confirmRows(decisions))}
-          />
-        )}
-        {!doc || locked ? (
+        ) : !doc || locked ? (
           <p>
             Choose an Excel bank statement up to 4 MB or reopen a saved
             statement. Only the main Admin can access this history.
           </p>
         ) : (
           <>
-            <h2>
-              {doc.review?.length
-                ? "Provisional totals · review required"
-                : "Transaction analysis"}
-            </h2>
             <section>
               <input
                 aria-label="Search"
@@ -572,61 +692,212 @@ export default function PersonalAccounts() {
                 </table>
               </div>
             </details>
-            <p>
-              Downloads include all {rows.length} transactions. Save the filled
-              PDF without printing it. Upload it here to save edits and download
-              Excel.
-            </p>
-            {doc.sheets.map((s, j) =>
-              shown[j].length ? (
-                <div key={s.name}>
-                  <h3>{s.name}</h3>
-                  <div className={styles.grid}>
-                    <table>
-                      <thead>
-                        <tr>
-                          {[
-                            ...s.rows[s.header].map((c) => c?.w),
-                            ...labels,
-                          ].map((v, i) => (
-                            <th key={i}>{v}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {shown[j].map((t) => (
-                          <tr
-                            key={t.id}
-                            style={{ backgroundColor: color(t) || "#fff" }}
-                          >
-                            {s.rows[t.row].map((c, i) => (
-                              <td key={i}>{c?.w}</td>
-                            ))}
-                            {t.fields.map((v, i) => (
-                              <td key={i}>
-                                <textarea
-                                  aria-label={labels[i] + " " + t.id}
-                                  maxLength={32767}
-                                  value={v}
-                                  readOnly={
-                                    !!doc.review?.length ||
-                                    i === (t.credit ? 2 : 1)
-                                  }
-                                  onFocus={() => setEditing(t.id)}
-                                  onBlur={() => setEditing(null)}
-                                  onChange={(e) => edit(t, i, e.target.value)}
-                                />
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+            {!!doc.review?.length && (
+              <p>
+                {doc.review.length} rows awaiting review below are excluded from
+                these totals.
+              </p>
+            )}
+            {doc && (
+              <div
+                className={styles.editor}
+                data-wide={fontSize > 20}
+                style={{ "--reading-size": fontSize + "px" }}
+              >
+                <div className={styles.bar}>
+                  <b>
+                    {list.length} of {rows.length} transactions
+                  </b>
+                  <button
+                    aria-label="Smaller text"
+                    disabled={fontSize <= 14}
+                    onClick={() => setFontSize(fontSize - 2)}
+                  >
+                    A−
+                  </button>
+                  <span>{fontSize} px</span>
+                  <button
+                    aria-label="Larger text"
+                    disabled={fontSize >= 28}
+                    onClick={() => setFontSize(fontSize + 2)}
+                  >
+                    A+
+                  </button>
+                  <button onClick={() => run(() => save())} disabled={!dirty}>
+                    Save all changes
+                  </button>
                 </div>
-              ) : null,
+                {doc.sheets.map((s, j) =>
+                  shown[j].length ? (
+                    <div key={s.name}>
+                      {doc.sheets.length > 1 && <h3>{s.name}</h3>}
+                      <div className={styles.grid}>
+                        <table
+                          aria-label={"Edit " + s.name}
+                          onClick={(e) => {
+                            const id = e.target.dataset.save;
+                            if (id) run(() => saveRow(id));
+                          }}
+                        >
+                          <thead>
+                            <tr>
+                              <th>
+                                Sr. No.
+                                <br />
+                                Type / Amount
+                              </th>
+                              {s.rows[s.header].map((c, i) => (
+                                <th
+                                  key={i}
+                                  className={
+                                    /narr|particular|description|details|remarks/i.test(
+                                      c?.w,
+                                    )
+                                      ? styles.narration
+                                      : undefined
+                                  }
+                                >
+                                  {c?.w}
+                                </th>
+                              ))}
+                              {labels.map((label) => (
+                                <th key={label}>{label}</th>
+                              ))}
+                              <th className={styles.actions}>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {shown[j].map((t) => (
+                              <StatementRow
+                                key={t.id}
+                                t={t}
+                                cells={s.rows[t.row]}
+                                serial={serials.get(t.id)}
+                                edit={edit}
+                                setEditing={setEditing}
+                                changed={modified.has(t.id)}
+                                saved={savedRows.has(t.id)}
+                              />
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null,
+                )}
+                <p>
+                  Type directly in a row and select Save. Use Edit to jump to
+                  its remarks. Downloads include all transactions.
+                </p>
+              </div>
+            )}
+            {doc && !locked && !!doc.review?.length && (
+              <Review
+                key={doc.id}
+                doc={doc}
+                submit={(decisions) => run(() => confirmRows(decisions))}
+              />
             )}
             {!list.length && <p>No matching transactions.</p>}
+          </>
+        )}
+        <h2>Statements and downloads</h2>
+        {locked && (
+          <form
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const field =
+                e.currentTarget.elements.namedItem("statementPassword");
+              const password = field.value;
+              field.value = "";
+              run(() => upload(locked, password));
+            }}
+          >
+            <p>
+              <b>{locked.name}</b> is protected. The password is used once on
+              the server. Saved statements and downloads do not keep the Excel
+              password protection.
+            </p>
+            <section>
+              <input
+                aria-label="Excel password"
+                type="password"
+                name="statementPassword"
+                autoComplete="off"
+                required
+                autoFocus
+                placeholder="Excel password"
+              />
+              <button type="submit">Unlock and import</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocked(null);
+                  message("");
+                }}
+              >
+                Cancel
+              </button>
+            </section>
+          </form>
+        )}
+        <section>
+          <Picker
+            disabled={dirty || !!locked}
+            accept=".xls,.xlsx"
+            onPick={(f) => run(() => upload(f))}
+          >
+            Upload Excel
+          </Picker>
+          <select
+            aria-label="Saved statements"
+            disabled={dirty || !!locked}
+            value={doc?.id || ""}
+            onChange={(e) => {
+              const id = e.target.value;
+              run(async () => select(id ? (await api("?id=" + id)).doc : null));
+            }}
+          >
+            <option value="">Saved statements</option>
+            {history.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.title} · {new Date(h.updated).toLocaleString("en-IN")}
+              </option>
+            ))}
+          </select>
+          {doc && !locked && (
+            <>
+              <button
+                onClick={() =>
+                  run(async () => {
+                    await save();
+                    setPreview(!preview);
+                  })
+                }
+              >
+                {preview ? "Close PDF preview" : "PDF preview"}
+              </button>
+              <button onClick={() => run(pdf)}>Download Editable PDF</button>
+              <Picker
+                disabled={dirty || !!locked}
+                accept=".pdf"
+                onPick={(f) => run(() => complete(f))}
+              >
+                Upload Completed PDF
+              </Picker>
+              <button
+                disabled={!!doc.review?.length}
+                onClick={() => run(async () => output(await save()))}
+              >
+                Download Final Excel
+              </button>
+            </>
+          )}
+        </section>
+        {doc && !locked && preview && (
+          <>
+            <StatementPreview key={doc.id + "-" + doc.version} doc={doc} />
           </>
         )}
       </fieldset>

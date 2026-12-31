@@ -232,3 +232,109 @@ test("row 626 amount review retains originals and restores transaction order", a
     "Kapil · Credit above ₹1,00,000",
   );
 });
+test("Details, ATO Gohana and existing owner edits", async () => {
+  const { applyStatementDefaults, transaction } =
+    await import("../lib/personalAccounts.mjs");
+  const upi =
+    "DEP TFR UPI/CR/123456789012/ANUP SINGH/HDFC/xyz@upi/THANK YOU AT 14272 GOHANA";
+  assert.equal(extract(upi), "ANUP SINGH");
+  assert.equal(
+    extract("WDL TFR UPI/DR/123456789012/ZOMATO/HDFC/pay AT 14272 GOHANA"),
+    "ZOMATO",
+  );
+  const credit = (note) => transaction("1", note, 11000000, 0, "2026-01");
+  assert.deepEqual(credit(upi).fields, [
+    "ANUP SINGH",
+    "Credit above ₹1,00,000",
+    "",
+  ]);
+  assert.deepEqual(credit("NEFT/ATO GOHANA/ARREARS").fields, [
+    "ATO Gohana",
+    "Arrear · Credit above ₹1,00,000",
+    "",
+  ]);
+  assert.equal(
+    credit("CEMTEX DEP BY SALARY").fields[1],
+    "Salary · Credit above ₹1,00,000",
+  );
+  const doc = {
+    sheets: [
+      {
+        items: [
+          { ...credit(upi), fields: ["", "", ""] },
+          {
+            ...credit("ATO GOHANA"),
+            fields: ["", "Credit above ₹1,00,000", ""],
+          },
+          { ...credit("ATO GOHANA"), fields: ["My name", "Manual entry", ""] },
+        ],
+      },
+    ],
+  };
+  const rows = transactions(applyStatementDefaults(doc));
+  assert.equal(rows[0].fields[0], "ANUP SINGH");
+  assert.deepEqual(rows[1].fields, [
+    "ATO Gohana",
+    "Salary / Arrear · Credit above ₹1,00,000",
+    "",
+  ]);
+  assert.deepEqual(rows[2].fields, ["My name", "Manual entry", ""]);
+  rows[0].fields[0] = "";
+  assert.equal(transactions(applyStatementDefaults(doc))[0].fields[0], "");
+});
+
+test("Azad Singh highlights complete credit and debit rows without adding remarks", async () => {
+  const d = parse(
+    fixture("xlsx", [
+      ["Date", "Details", "Debit", "Credit"],
+      ["01/01/26", "UPI/DR/123456789012/aZAd   SiNGH/SBIN", 5, null],
+      ["02/01/26", "NEFT/Azad Singh", null, 100],
+      ["03/01/26", "IMPS/Azad Singhal", 25, null],
+    ]),
+    "az",
+    "az.xlsx",
+  );
+  const rows = transactions(d);
+  assert.deepEqual(rows.map(color), ["#DCFCE7", "#DCFCE7", ""]);
+  assert.ok(rows.every(pending));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await excel(d));
+  for (const r of [2, 3])
+    for (let i = 1; i <= 7; i++)
+      assert.equal(
+        wb.worksheets[0].getCell(r, i).fill.fgColor.argb,
+        "FFDCFCE7",
+      );
+  rows[2].fields[0] = "Azad Singh";
+  assert.equal(color(rows[2]), "#DCFCE7");
+});
+test("Anup Singh from Details or edited name uses lavender", () => {
+  assert.equal(extract("ANUP SINGH"), "ANUP SINGH");
+  assert.equal(color({ note: "NEFT / anup   SiNGH", fields: [""] }), "#EDE9FE");
+  assert.equal(color({ note: "", fields: ["Anup Singh"] }), "#EDE9FE");
+  assert.equal(color({ note: "ANUP SINGHAL", fields: [""] }), "");
+});
+
+test("balances group by person once with negative, positive and zero nets", async () => {
+  const { balances, transaction } = await import("../lib/personalAccounts.mjs");
+  const rows = [
+    ["Ritu Sharma", 15005, 0],
+    ["ritu", 0, 9900],
+    ["Kapil", 0, 500],
+    ["Monika", 100, 0],
+    ["Azad Singh", 0, 400],
+    ["Anup Singh", 700, 0],
+    ["Other", 0, 800],
+  ].map(([name, c, d], i) => {
+    const t = transaction(String(i), "", c, d, "2026-01");
+    t.fields[0] = name;
+    return t;
+  });
+  const groups = balances(rows);
+  assert.deepEqual(
+    groups.map((g) => g.net),
+    [5105, -500, 100, -400, 700, -800],
+  );
+  assert.equal(groups.flatMap((g) => g.rows).length, rows.length);
+  assert.equal(balances([])[0].net, 0);
+});
