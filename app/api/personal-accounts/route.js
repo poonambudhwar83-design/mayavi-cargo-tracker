@@ -6,6 +6,7 @@ import {
   transactions,
   checkFields,
 } from "../../../lib/personalAccounts.mjs";
+import officeCrypto from "officecrypto-tool";
 import { parse } from "../../../lib/personalWorkbook.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,13 +44,20 @@ async function handle(request) {
     }
     if (request.method === "POST") {
       const title = url.searchParams.get("title") || "";
+      const contentType = request.headers.get("content-type") || "";
+      const multipart = contentType.startsWith("multipart/form-data;");
       if (
         !/\.xlsx?$/i.test(title) ||
         title.length > 255 ||
-        request.headers.get("content-type") !== "application/octet-stream"
+        (!multipart && contentType !== "application/octet-stream")
       )
         return fail("Choose an Excel statement.");
-      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (multipart && request.headers.get("x-statement-upload") !== "1")
+        return fail("Invalid upload.");
+      const form = multipart ? await request.formData() : null;
+      const file = multipart ? form.get("statement") : request;
+      if (!file?.arrayBuffer) return fail("Missing statement.");
+      let bytes = Buffer.from(await file.arrayBuffer());
       if (
         bytes.length > 4000000 ||
         !(
@@ -58,6 +66,23 @@ async function handle(request) {
         )
       )
         return fail("Please use a valid .xls or .xlsx under 4 MB.");
+      if (bytes[0] === 208) {
+        try {
+          if (officeCrypto.isEncrypted(bytes)) {
+            const password = form?.get("password");
+            if (!password) return reply({ passwordRequired: true }, 422);
+            bytes = await officeCrypto.decrypt(bytes, { password });
+          }
+        } catch {
+          return reply(
+            {
+              passwordRequired: true,
+              error: "Incorrect password or unsupported Excel protection.",
+            },
+            422,
+          );
+        }
+      }
       const digest = createHash("sha256").update(bytes).digest("hex");
       const [saved] =
         await sql`SELECT data FROM mayavi_personal_statements WHERE owner=${s.username} AND digest=${digest}`;

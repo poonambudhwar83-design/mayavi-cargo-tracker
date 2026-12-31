@@ -272,6 +272,18 @@ export async function GET(request){
     await ensureTables(sql);
     await backfillSavedShipmentDates(sql);
     const url=new URL(request.url),flow=flowValue(url.searchParams.get('flow')||'IMPORT');
+    if(url.searchParams.get('comparison')==='monthly'){
+      const rows=await sql`WITH active AS (
+        SELECT DISTINCT ON(flow,report_month) id,flow,report_month
+        FROM mayavi_other_country_uploads WHERE ready=true
+        ORDER BY flow,report_month,created_at DESC,id DESC
+      )
+      SELECT u.flow,COALESCE(NULLIF(r.shipment_month,''),u.report_month) AS month,
+        MIN(TRIM(r.courier_name)) AS courier,SUM(r.weight_kg) AS kg
+      FROM active u JOIN mayavi_other_country_rows r ON r.upload_id=u.id
+      GROUP BY 1,2,LOWER(TRIM(r.courier_name))`;
+      return respond({ok:true,rows});
+    }
     const requestedMonth=url.searchParams.get('month')||'LATEST';
     const country=String(url.searchParams.get('country')||'ALL').slice(0,120);
     const download=url.searchParams.get('download')||'';

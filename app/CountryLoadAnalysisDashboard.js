@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';
 
+import CourierComparison from './CourierComparison';
 const API='/api/country-analysis';
 const panel={background:'#fff',border:'1px solid #dbe4ef',borderRadius:15,padding:18,
   boxShadow:'0 4px 15px rgba(14,35,70,.05)'};
@@ -28,6 +29,7 @@ const stat=(label,value,unit='')=><div style={{background:'#f5f8ff',padding:'11p
   <div style={{fontSize:20,fontWeight:850,color:'#193c72',fontVariantNumeric:'tabular-nums'}}>{numeric(value)}{unit&&<span style={{fontSize:11,marginLeft:4}}>{unit}</span>}</div>
 </div>;
 export default function CountryLoadAnalysisDashboard(){
+  const [comparison,setComparison]=useState(false);
   const [flow,setFlow]=useState('IMPORT');
   const [month,setMonth]=useState('LATEST');
   const [country,setCountry]=useState('ALL');
@@ -61,7 +63,7 @@ export default function CountryLoadAnalysisDashboard(){
   const sectors=result.sectors||[];
   const selectedFile=(result.files||[]).find(f=>f.flow===flow&&(f.coveredMonths||[]).includes(month));
   const existingFile=(result.files||[]).find(f=>f.flow===flow&&f.month===uploadMonth);
-  function switchFlow(next){setFlow(next);setMonth('LATEST');setCountry('ALL');setSearch('');setNotice('');}
+  function switchFlow(next){setComparison(false);setFlow(next);setMonth('LATEST');setCountry('ALL');setSearch('');setNotice('');}
   async function upload(event){
     event.preventDefault();
     if(!file){setNotice('First select an Excel file.');return;}
@@ -101,7 +103,7 @@ export default function CountryLoadAnalysisDashboard(){
   return <main style={{background:'#f3f6fc',minHeight:'calc(100vh - 70px)',padding:'20px clamp(12px,2.3vw,32px)',color:'#192f50'}}>
     <header style={{marginBottom:16,display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:14,flexWrap:'wrap'}}>
       <div>
-        <div style={{fontSize:11,textTransform:'uppercase',letterSpacing:2,fontWeight:900,color:'#52719d'}}>MAYAVI 360 • ADMIN ANALYTICS</div>
+        <div style={{fontSize:11,textTransform:'uppercase',letterSpacing:2,fontWeight:900,color:'#52719d'}}>MAYAVI TRACKER • ADMIN ANALYTICS</div>
         <h1 style={{fontSize:'clamp(22px,3vw,29px)',margin:'5px 0',color:'#17355d'}}>Other Courier — Load Analysis</h1>
         <p style={{margin:'5px 0 0',fontSize:13,color:'#61728c'}}>Import and Export • Courier-by-origin/sector load (kg) • Month-wise analysis</p>
       </div>
@@ -110,10 +112,12 @@ export default function CountryLoadAnalysisDashboard(){
     </header>
     <div style={{display:'flex',gap:9,flexWrap:'wrap',marginBottom:17}}>
       {['IMPORT','EXPORT'].map(value=><button key={value} type="button" onClick={()=>switchFlow(value)}
-        style={{...action,background:flow===value?'#234d98':'#fff',color:flow===value?'#fff':'#234d98',minWidth:140}}>
+        style={{...action,background:!comparison&&flow===value?'#234d98':'#fff',color:!comparison&&flow===value?'#fff':'#234d98',minWidth:140}}>
         {value==='IMPORT'?'IMPORT ANALYSIS':'EXPORT ANALYSIS'}
       </button>)}
+      <button type="button" onClick={()=>setComparison(true)} style={{...action,background:comparison?'#234d98':'#fff',color:comparison?'#fff':'#234d98'}}>MONTHLY COMPARISON · KCC / PV</button>
     </div>
+    {comparison?<CourierComparison/>:<>
     <div style={{...panel,marginBottom:16,padding:'13px 16px',background:'#f1f6ff',borderColor:'#bfd2f3'}}>
       <div style={{display:'flex',alignItems:'center',gap:16,flexWrap:'wrap',justifyContent:'space-between'}}>
         <label style={{display:'grid',gap:6,fontSize:13,fontWeight:900,color:'#183e77',flex:'1 1 215px',maxWidth:360}}>
@@ -257,5 +261,5 @@ export default function CountryLoadAnalysisDashboard(){
         {!(result.files||[]).some(f=>f.flow===flow)&&<p style={{fontSize:12,color:'#75839c'}}>No {flow} files saved yet.</p>}
       </div>
     </section>
-  </main>;
+  </>}</main>;
 }

@@ -18,7 +18,7 @@ const api = async (path = "", options = {}) => {
   if (res.status === 413)
     throw Error("File too large. Choose a statement under 4 MB.");
   const data = await res.json();
-  if (!res.ok) throw Error(data.error);
+  if (!res.ok && !data.passwordRequired) throw Error(data.error);
   return data;
 };
 function download(doc, bytes, ext) {
@@ -159,13 +159,25 @@ export default function PersonalAccounts() {
     message("Changes saved.");
     return result.doc;
   }
-  async function upload(file) {
+  const [locked, setLocked] = useState(null);
+  async function upload(file, password) {
     if (file.size > 4000000) throw Error("Upload a statement under 4 MB.");
+    const form = new FormData();
+    form.append("statement", file);
+    if (password) form.append("password", password);
     const data = await api("?title=" + encodeURIComponent(file.name), {
       method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: file,
+      headers: password
+        ? { "X-Statement-Upload": "1" }
+        : { "Content-Type": "application/octet-stream" },
+      body: password ? form : file,
     });
+    if (data.passwordRequired) {
+      setLocked(file);
+      message(data.error || "Enter the Excel password to import this file.");
+      return;
+    }
+    setLocked(null);
     select(data.doc);
     message(
       data.duplicate
@@ -203,9 +215,49 @@ export default function PersonalAccounts() {
     <main className={styles.root}>
       <h1>Personal Accounts</h1>
       <fieldset disabled={busy}>
+        {locked && (
+          <form
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const field =
+                e.currentTarget.elements.namedItem("statementPassword");
+              const password = field.value;
+              field.value = "";
+              run(() => upload(locked, password));
+            }}
+          >
+            <p>
+              <b>{locked.name}</b> is protected. The password is used once on
+              the server. Saved statements and downloads do not keep the Excel
+              password protection.
+            </p>
+            <section>
+              <input
+                aria-label="Excel password"
+                type="password"
+                name="statementPassword"
+                autoComplete="off"
+                required
+                autoFocus
+                placeholder="Excel password"
+              />
+              <button type="submit">Unlock and import</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocked(null);
+                  message("");
+                }}
+              >
+                Cancel
+              </button>
+            </section>
+          </form>
+        )}
         <section>
           <Picker
-            disabled={dirty}
+            disabled={dirty || !!locked}
             accept=".xls,.xlsx"
             onPick={(f) => run(() => upload(f))}
           >
@@ -213,7 +265,7 @@ export default function PersonalAccounts() {
           </Picker>
           <select
             aria-label="Saved statements"
-            disabled={dirty}
+            disabled={dirty || !!locked}
             value={doc?.id || ""}
             onChange={(e) => {
               const id = e.target.value;
@@ -227,14 +279,14 @@ export default function PersonalAccounts() {
               </option>
             ))}
           </select>
-          {doc && (
+          {doc && !locked && (
             <>
               <button disabled={!dirty} onClick={() => run(() => save())}>
                 Save changes
               </button>
               <button onClick={() => run(pdf)}>Download Editable PDF</button>
               <Picker
-                disabled={dirty}
+                disabled={dirty || !!locked}
                 accept=".pdf"
                 onPick={(f) => run(() => complete(f))}
               >
@@ -252,7 +304,7 @@ export default function PersonalAccounts() {
             ? "Unsaved edits. Save before leaving or uploading another file."
             : ""}
         </p>
-        {!doc ? (
+        {!doc || locked ? (
           <p>
             Choose an Excel bank statement up to 4 MB or reopen a saved
             statement. Only the main Admin can access this history.

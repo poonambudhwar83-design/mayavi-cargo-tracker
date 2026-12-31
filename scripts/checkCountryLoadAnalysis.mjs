@@ -121,3 +121,25 @@ assert.ok(analysisApi.includes('COALESCE(NULLIF(r.shipment_month'), 'Monthly rep
 assert.ok(analysisPage.includes("result.totals?.from35To40"), 'Show 35-40 column and totals.');
 assert.ok(readFileSync('app/MayaviSidebar.js','utf8').includes("page('other-couriers','Other Courier Summary','OTHER_COUNTRIES')"), 'Other Courier Summary must stay in the sidebar.');
 assert.ok(cron.includes('CRON_SECRET'), 'Date backfill must be protected.');
+
+const {compareCouriers}=await import('../lib/courierComparison.mjs');
+const comparison=compareCouriers([
+ ['EXPORT','2026-06','Krishna Couriers And Cargo',90],
+ ['EXPORT','2026-06','K.C.C.',10],
+ ['EXPORT','2026-06','A',125],
+ ['EXPORT','2026-06','B',100],
+ ['IMPORT','2026-06','PV Cargo Carrier INC',80],
+ ['IMPORT','2026-06','B',80.001],
+ ['IMPORT','2026-06','A',79],
+ ['IMPORT','2026-05','A',50]
+].map(([flow,month,courier,kg])=>({flow,month,courier,kg})));
+assert.equal(comparison.length,3);
+assert.equal(comparison[0].baseline.grams,100000);
+assert.equal(comparison[0].ahead,1);
+assert.equal(comparison[0].entries[0].percentage,25);
+assert.equal(comparison[0].entries[2].rank,2);
+assert.equal(comparison[1].entries[0].delta,1);
+assert.equal(comparison[1].ahead,1);
+assert.equal(comparison[2].ahead,null);
+assert.equal(comparison[2].entries[0].delta,null);
+console.log('KCC and PV monthly load comparisons passed.');

@@ -1,0 +1,66 @@
+.root section {
+  border: 1px solid #d9e3ef;
+  background: white;
+  padding: 16px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.root h2,
+.root h3 {
+  font-size: 17px;
+  margin: 12px 0;
+}
+.root p,
+.root label {
+  color: #476388;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.root button {
+  color: #164a91;
+  cursor: pointer;
+  background: transparent;
+  text-decoration: underline;
+  border: none;
+  font-weight: 750;
+}
+.root input[type="search"] {
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid #bfcfe1;
+  margin: 0 10px 10px 0;
+  max-width: 100%;
+}
+.scroll {
+  overflow: auto;
+  max-height: 470px;
+}
+.scroll table {
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.scroll td,
+.scroll th {
+  text-align: right;
+  padding: 10px;
+  white-space: nowrap;
+  background: inherit;
+}
+.scroll td:first-child,
+.scroll th:first-child,
+.pair td:nth-child(2),
+.pair th:nth-child(2) {
+  text-align: left;
+}
+.scroll th {
+  position: sticky;
+  top: 0;
+  background: #eaf1fd;
+  color: #1d4173;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(580px, 100%), 1fr));
+  gap: 14px;
+}
