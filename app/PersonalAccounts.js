@@ -533,6 +533,40 @@ export default function PersonalAccounts() {
     );
     await refresh();
   }
+  async function removeStatement() {
+    if (
+      !window.confirm(
+        "Permanently delete " +
+          doc.title +
+          " from Personal Accounts? This removes all " +
+          rows.length +
+          " transactions, saved remarks and any stored workbook. This cannot be undone.",
+      )
+    )
+      return;
+    const { deleted } = await api("?id=" + doc.id, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmId: doc.id, version: doc.version }),
+    });
+    if (deleted !== doc.id) throw Error("Statement was not deleted.");
+    select(null);
+    setHistory((list) => list.filter((item) => item.id !== deleted));
+    message("Statement deleted.");
+  }
+  async function originalWorkbook() {
+    const res = await fetch(
+      "/api/personal-accounts?id=" + doc.id + "&original=1",
+      { cache: "no-store" },
+    );
+    if (!res.ok) throw Error("Original workbook unavailable.");
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = doc.title;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
   async function pdf() {
     const d = await save();
     download(d, await renderPDF(d), "pdf");
@@ -891,6 +925,18 @@ export default function PersonalAccounts() {
                 onClick={() => run(async () => output(await save()))}
               >
                 Download Final Excel
+              </button>
+              {doc.hasOriginal && (
+                <button onClick={() => run(originalWorkbook)}>
+                  Download original Excel
+                </button>
+              )}
+              <button
+                className={styles.remove}
+                disabled={dirty}
+                onClick={() => run(removeStatement)}
+              >
+                Delete statement
               </button>
             </>
           )}

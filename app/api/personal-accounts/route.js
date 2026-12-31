@@ -58,7 +58,8 @@ async function handle(request) {
       const form = multipart ? await request.formData() : null;
       const file = multipart ? form.get("statement") : request;
       if (!file?.arrayBuffer) return fail("Missing statement.");
-      let bytes = Buffer.from(await file.arrayBuffer());
+      const original = Buffer.from(await file.arrayBuffer());
+      let bytes = original;
       if (
         bytes.length > 4000000 ||
         !(
@@ -85,16 +86,22 @@ async function handle(request) {
         }
       }
       const digest = createHash("sha256").update(bytes).digest("hex");
+      await sql`CREATE TABLE IF NOT EXISTS mayavi_personal_workbooks (statement_id uuid PRIMARY KEY REFERENCES mayavi_personal_statements(id) ON DELETE CASCADE, workbook bytea NOT NULL)`;
+      const source = original.toString("base64");
       const [saved] =
         await sql`SELECT data FROM mayavi_personal_statements WHERE owner=${s.username} AND digest=${digest}`;
-      if (saved)
+      if (saved) {
+        await sql`WITH stored AS (INSERT INTO mayavi_personal_workbooks(statement_id,workbook) SELECT id,decode(${source},'base64') FROM mayavi_personal_statements WHERE owner=${s.username} AND digest=${digest} ON CONFLICT(statement_id) DO NOTHING RETURNING statement_id)
+        UPDATE mayavi_personal_statements SET data=jsonb_set(data,'{hasOriginal}','true'::jsonb) WHERE owner=${s.username} AND id IN (SELECT statement_id FROM stored)`;
         return reply({
-          doc: applyStatementDefaults(saved.data),
+          doc: { ...applyStatementDefaults(saved.data), hasOriginal: true },
           duplicate: true,
         });
+      }
       let doc;
       try {
         doc = applyStatementDefaults(parse(bytes, randomUUID(), title));
+        doc.hasOriginal = true;
       } catch (e) {
         return fail(e.message);
       }
@@ -102,12 +109,40 @@ async function handle(request) {
       if (Buffer.byteLength(data) > 3900000)
         return fail("Statement too large. Upload a shorter date range.");
       const result =
-        await sql`INSERT INTO mayavi_personal_statements(id,owner,digest,title,data) VALUES (${doc.id},${s.username},${digest},${title},${data}::jsonb) ON CONFLICT(owner,digest) DO NOTHING RETURNING id`;
+        await sql`WITH inserted AS (INSERT INTO mayavi_personal_statements(id,owner,digest,title,data) VALUES (${doc.id},${s.username},${digest},${title},${data}::jsonb) ON CONFLICT(owner,digest) DO NOTHING RETURNING id)
+        INSERT INTO mayavi_personal_workbooks(statement_id,workbook) SELECT id,decode(${source},'base64') FROM inserted RETURNING statement_id`;
       return result.length
         ? reply({ doc })
         : fail("Already imported. Reopen from history.", 409);
     }
     if (!/^[a-f0-9-]{36}$/i.test(id)) return fail("Invalid statement");
+    if (request.method === "DELETE") {
+      if (request.headers.get("content-type") !== "application/json")
+        return fail("JSON required");
+      const { version, confirmId } = await request.json();
+      if (confirmId !== id || !Number.isSafeInteger(version))
+        return fail("Confirm the selected statement.");
+      const deleted =
+        await sql`DELETE FROM mayavi_personal_statements WHERE id=${id} AND owner=${s.username} AND (data->>'version')=${String(version)} RETURNING id`;
+      return deleted.length
+        ? reply({ deleted: id })
+        : fail(
+            "Statement changed or no longer available. Reopen it first.",
+            409,
+          );
+    }
+    if (request.method === "GET" && url.searchParams.get("original") === "1") {
+      const [file] =
+        await sql`SELECT encode(w.workbook,'base64') AS source FROM mayavi_personal_workbooks w JOIN mayavi_personal_statements s ON s.id=w.statement_id WHERE s.owner=${s.username} AND s.id=${id}`;
+      if (!file) return fail("Original workbook unavailable.", 404);
+      return new Response(Buffer.from(file.source, "base64"), {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": "attachment",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
     const [record] =
       await sql`SELECT data FROM mayavi_personal_statements WHERE id=${id} AND owner=${s.username}`;
     if (!record) return fail("Statement unavailable", 404);
@@ -161,4 +196,4 @@ async function handle(request) {
     return fail("Personal statement storage unavailable.", 503);
   }
 }
-export { handle as GET, handle as POST, handle as PUT };
+export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

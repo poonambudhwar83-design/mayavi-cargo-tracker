@@ -385,3 +385,8 @@
   overflow-wrap: anywhere;
   font-weight: 550;
 }
+.root button.remove:last-child {
+  background: #fff3f3;
+  color: #9f1e31;
+  border-color: #dca5ac;
+}

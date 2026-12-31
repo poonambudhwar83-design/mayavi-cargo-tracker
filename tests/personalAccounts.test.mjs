@@ -174,7 +174,7 @@ test("deny anonymous, employees, scoped accounts and other admins", async () => 
     { username: "admin", role: "admin", branchScope: "JIND" },
   ]) {
     assert.ok(!owner(s));
-    for (const method of ["GET", "PUT", "POST"]) {
+    for (const method of ["GET", "PUT", "POST", "DELETE"]) {
       const req = new Request("https://localhost/api/personal-accounts", {
         method,
         headers: { cookie: s ? sessionCookie(createSessionToken(s)) : "" },
@@ -364,5 +364,73 @@ test("INB salary credits use only the stated employer, preserving corrections", 
   assert.deepEqual(
     transactions(applyStatementDefaults(doc)).map((t) => t.fields),
     [["Corrected", "Personal note", ""], t.fields],
+  );
+});
+
+test("IMPS R / ITU line wraps count every independent transfer once", async () => {
+  const { applyStatementDefaults, transaction, balances } =
+    await import("../lib/personalAccounts.mjs");
+  const items = Array.from({ length: 14 }, (_, k) => ({
+    ...transaction(
+      String(k),
+      "DEP TFR INB IMPS/" +
+        (123456789000 + k) +
+        "/ICI-XX640-R\n ITU ./Family  123456 AT 14272 GOHANA",
+      10000000,
+      0,
+      "2025-01",
+    ),
+    fields: ["", "", ""],
+  }));
+  const doc = { defaultsVersion: 2, sheets: [{ items }] };
+  applyStatementDefaults(doc);
+  assert.deepEqual(items[0].fields, ["Ritu", "Ritu", ""]);
+  assert.equal(color(items[0]), "#FCE7F3");
+  assert.equal(balances(items)[0].credit, 140000000);
+  assert.equal(items[0].note.includes("R\n ITU"), true);
+  assert.equal(extract("IMPS/123456789012/ICI-XX640-R\n ITU ./Family"), "Ritu");
+  assert.equal(extract("UPI/DR/123456789012/AZA\nD SINGH/SBIN"), "Azad Singh");
+});
+test("wrapped NEFT names and fully reconciled bank summary", async () => {
+  const { applyStatementDefaults, balances } =
+    await import("../lib/personalAccounts.mjs");
+  const input = [
+    ["Date", "Details", "Ref", "Debit", "Credit", "Balance"],
+    [
+      "15/04/2026",
+      "DEP TFR NEFT*ICIC1234*IN1*K\n APIL BUDHWAR*B 123456 AT 14272 GOHANA",
+      "",
+      null,
+      5000000,
+      5000000,
+    ],
+    ["16/04/2026", "UPI/DR/123456789/KAPIL/ICIC", "", 200000, null, 4800000],
+    [
+      "Brought Forward (₹)",
+      "Dr Count",
+      "Cr Count",
+      "Total Debits (₹)",
+      "Total Credits (₹)",
+      "Closing Balance (₹)",
+    ],
+    ["0", "1", "1", "2,00,000.00", "50,00,000.00", "48,00,000.00"],
+  ];
+  const d = parse(fixture("xlsx", input), "one", "s.xlsx");
+  d.sheets[0].items[0].fields = [
+    "K APIL BUDHWAR",
+    "Credit above ₹1,00,000",
+    "",
+  ];
+  applyStatementDefaults(d);
+  assert.equal(d.review.length, 0);
+  const t = transactions(d)[0];
+  assert.equal(t.fields[0], "Kapil BUDHWAR");
+  assert.equal(t.fields[1], "Kapil · Credit above ₹1,00,000");
+  assert.equal(balances(transactions(d))[1].net, 480000000);
+  input[4][1] = "2";
+  assert.equal(
+    applyStatementDefaults(parse(fixture("xlsx", input), "two", "s.xlsx"))
+      .review.length,
+    2,
   );
 });
