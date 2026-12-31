@@ -7,7 +7,7 @@ import {
   checkFields,
 } from "../../../lib/personalAccounts.mjs";
 import officeCrypto from "officecrypto-tool";
-import { parse } from "../../../lib/personalWorkbook.mjs";
+import { parse, resolveRows } from "../../../lib/personalWorkbook.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const reply = (body, status = 200) =>
@@ -110,17 +110,25 @@ async function handle(request) {
     if (request.method === "GET") return reply({ doc });
     if (request.headers.get("content-type") !== "application/json")
       return fail("JSON required");
-    const { version, edits } = await request.json(),
+    const { version, edits, decisions } = await request.json(),
       rows = transactions(doc);
-    if (!edits || Object.keys(edits).length !== rows.length)
-      return fail("Incomplete statement");
-    for (const t of rows) {
+    if (doc.review?.length && !edits) {
       try {
-        checkFields(t, edits[t.id]);
+        resolveRows(doc, decisions);
       } catch (e) {
         return fail(e.message);
       }
-      t.fields = edits[t.id];
+    } else {
+      if (!edits || Object.keys(edits).length !== rows.length)
+        return fail("Incomplete statement");
+      for (const t of rows) {
+        try {
+          checkFields(t, edits[t.id]);
+        } catch (e) {
+          return fail(e.message);
+        }
+        t.fields = edits[t.id];
+      }
     }
     doc.version++;
     const data = JSON.stringify(doc);

@@ -56,6 +56,147 @@ function Picker({ accept, children, onPick, disabled }) {
     </label>
   );
 }
+const previews = new WeakMap();
+function renderPDF(doc) {
+  if (!previews.has(doc)) {
+    const task = (async () => {
+      const { createPDF } = await import("../lib/personalPdf.mjs");
+      const font = await fetch("/personal/DejaVuSans.ttf");
+      if (!font.ok) throw Error("PDF font unavailable.");
+      return createPDF(doc, await font.arrayBuffer());
+    })();
+    previews.set(doc, task);
+    task.catch(() => previews.delete(doc));
+  }
+  return previews.get(doc);
+}
+function StatementPreview({ doc, dirty }) {
+  const [link, setLink] = useState(""),
+    [error, setError] = useState("");
+  useEffect(() => {
+    let active = true,
+      url;
+    renderPDF(doc)
+      .then((bytes) => {
+        if (!active) return;
+        url = URL.createObjectURL(
+          new Blob([bytes], { type: "application/pdf" }),
+        );
+        setLink(url);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [doc.id, doc.version]);
+  return (
+    <div className={styles.preview}>
+      <h2>Editable PDF · {doc.title}</h2>
+      <p>
+        {transactions(doc).length} transactions · Complete statement, all
+        months. Use the PDF toolbar to zoom, search or save a copy with your
+        edits. Upload that copy using <b>Upload Completed PDF</b> before
+        switching statements or saving table changes.
+      </p>
+      {!!doc.review?.length && (
+        <p>
+          <b>
+            Rows awaiting review are shown in yellow. Upload any PDF edits
+            before confirming the rows below. Review is required for final
+            Excel.
+          </b>
+        </p>
+      )}
+      {dirty && (
+        <p>
+          <b>
+            The PDF shows your last saved version. Saving table changes will
+            replace the preview.
+          </b>
+        </p>
+      )}
+      {link ? (
+        <iframe
+          title="Complete editable statement"
+          src={link + "#zoom=page-width&toolbar=1"}
+        />
+      ) : (
+        <p role="status">{error || "Preparing complete PDF…"}</p>
+      )}
+    </div>
+  );
+}
+function Review({ doc, submit }) {
+  const [decisions, setDecisions] = useState({});
+  return (
+    <form
+      className={styles.review}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(decisions);
+      }}
+    >
+      <h2>Review {doc.review.length} statement row(s)</h2>
+      <p>
+        These rows have unclear amounts. They are preserved in the statement and
+        excluded from totals until confirmed. Choose a direction and enter the
+        amount, or mark a heading, total or footer as information only.
+      </p>
+      {doc.review.map((r) => {
+        const sheet = doc.sheets[r.sheet],
+          d = decisions[r.id] || {};
+        const change = (next) =>
+          setDecisions((prev) => ({ ...prev, [r.id]: { ...d, ...next } }));
+        return (
+          <div key={r.id}>
+            <b>
+              {sheet.name} · Excel row {r.row + 1}
+            </b>
+            <p>
+              {sheet.rows[r.row].map((c, i) =>
+                c?.w ? (
+                  <span key={i}>
+                    {sheet.rows[sheet.header][i]?.w || "Column " + (i + 1)} —{" "}
+                    {c.w}{" "}
+                  </span>
+                ) : null,
+              )}
+            </p>
+            <section>
+              <select
+                aria-label={"Row " + (r.row + 1) + " type"}
+                required
+                value={d.side || ""}
+                onChange={(e) => change({ side: e.target.value })}
+              >
+                <option value="">Choose row type</option>
+                <option value="info">Information only / total</option>
+                <option value="credit">Credit</option>
+                <option value="debit">Debit</option>
+              </select>
+              {["credit", "debit"].includes(d.side) && (
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="Amount in ₹"
+                  aria-label={"Row " + (r.row + 1) + " amount"}
+                  value={d.value || ""}
+                  onChange={(e) => change({ value: e.target.value })}
+                />
+              )}
+            </section>
+          </div>
+        );
+      })}
+      <button type="submit">Confirm rows and refresh PDF</button>
+    </form>
+  );
+}
 export default function PersonalAccounts() {
   const [doc, setDoc] = useState(null),
     [history, setHistory] = useState([]),
@@ -188,10 +329,16 @@ export default function PersonalAccounts() {
   }
   async function pdf() {
     const d = await save();
-    const { createPDF } = await import("../lib/personalPdf.mjs");
-    const font = await fetch("/personal/DejaVuSans.ttf");
-    if (!font.ok) throw Error("PDF font unavailable.");
-    download(d, await createPDF(d, await font.arrayBuffer()), "pdf");
+    download(d, await renderPDF(d), "pdf");
+  }
+  async function confirmRows(decisions) {
+    const result = await api("?id=" + doc.id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: doc.version, decisions }),
+    });
+    select(result.doc);
+    message("All rows reviewed. Original values preserved.");
   }
   async function complete(file) {
     const { readPDF } = await import("../lib/personalPdf.mjs");
@@ -203,6 +350,12 @@ export default function PersonalAccounts() {
       all.some((t) => t.fields.some((v, i) => v !== edits[t.id][i]))
     )
       throw Error("Failed to verify saved fields.");
+    if (d.review?.length) {
+      message(
+        "PDF edits saved. Confirm the unclear rows to enable final Excel.",
+      );
+      return;
+    }
     await output(d);
     message(
       all.length +
@@ -292,7 +445,10 @@ export default function PersonalAccounts() {
               >
                 Upload Completed PDF
               </Picker>
-              <button onClick={() => run(async () => output(await save()))}>
+              <button
+                disabled={!!doc.review?.length}
+                onClick={() => run(async () => output(await save()))}
+              >
                 Download Final Excel
               </button>
             </>
@@ -304,6 +460,20 @@ export default function PersonalAccounts() {
             ? "Unsaved edits. Save before leaving or uploading another file."
             : ""}
         </p>
+        {doc && !locked && (
+          <StatementPreview
+            key={doc.id + "-" + doc.version}
+            doc={doc}
+            dirty={dirty}
+          />
+        )}
+        {doc && !locked && !!doc.review?.length && (
+          <Review
+            key={doc.id}
+            doc={doc}
+            submit={(decisions) => run(() => confirmRows(decisions))}
+          />
+        )}
         {!doc || locked ? (
           <p>
             Choose an Excel bank statement up to 4 MB or reopen a saved
@@ -311,6 +481,11 @@ export default function PersonalAccounts() {
           </p>
         ) : (
           <>
+            <h2>
+              {doc.review?.length
+                ? "Provisional totals · review required"
+                : "Transaction analysis"}
+            </h2>
             <section>
               <input
                 aria-label="Search"
@@ -433,7 +608,10 @@ export default function PersonalAccounts() {
                                   aria-label={labels[i] + " " + t.id}
                                   maxLength={32767}
                                   value={v}
-                                  readOnly={i === (t.credit ? 2 : 1)}
+                                  readOnly={
+                                    !!doc.review?.length ||
+                                    i === (t.credit ? 2 : 1)
+                                  }
                                   onFocus={() => setEditing(t.id)}
                                   onBlur={() => setEditing(null)}
                                   onChange={(e) => edit(t, i, e.target.value)}

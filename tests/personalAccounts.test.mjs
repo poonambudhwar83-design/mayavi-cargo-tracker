@@ -201,3 +201,34 @@ test("name variants, direction and signed amounts", () => {
   assert.equal(rows[0].debit, 10000001);
   assert.deepEqual(rows[0].fields, ["", "", "Debit above ₹1,00,000"]);
 });
+test("row 626 amount review retains originals and restores transaction order", async () => {
+  const { resolveRows } = await import("../lib/personalWorkbook.mjs");
+  const input = [
+    ["Date", "Narration", "Credit", "Debit"],
+    ...Array.from({ length: 624 }, (_, i) => [
+      "01/12/26",
+      "NEFT/Ritu/" + i,
+      50,
+      null,
+    ]),
+    ["02/12/26", "IMPS/Kapil", "unclear", null],
+    ["03/12/26", "UPI/Monika", "NIL", "₹1,00,000.10 Dr."],
+    ["", "Closing Balance", "*****", "-"],
+  ];
+  const d = parse(fixture("xlsx", input), "large", "large.xlsx");
+  assert.equal(d.review.length, 1);
+  assert.equal(d.review[0].id, "0_626");
+  assert.throws(() => resolveRows(d, {}));
+  resolveRows(d, { "0_626": { side: "credit", value: "101000.99" } });
+  const rows = transactions(d);
+  assert.equal(rows.length, 626);
+  assert.equal(rows[624].credit, 10100099);
+  assert.equal(rows[625].debit, 10000010);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await excel(d));
+  assert.equal(wb.worksheets[0].getCell("C626").value, "unclear");
+  assert.equal(
+    wb.worksheets[0].getCell("F626").value,
+    "Kapil · Credit above ₹1,00,000",
+  );
+});
