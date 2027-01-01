@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {indices,settlement,totals,capital} from '../lib/t1Analysis.mjs';
+import {indices,settlement,totals,capital,modelCards} from '../lib/t1Analysis.mjs';
 
 const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 const fmt=n=>n==null?'—':n.toFixed(2);
@@ -34,9 +34,9 @@ export default function AdminPaper({algo=false,abacus=false}){
     return ()=>controller.abort();
   },[url,version,day]);
   const current=result?.url===url?result:null;
-  const all=current?.rows||[];
+  const all=(current?.rows||[]).filter(r=>!algo||r.model);
   const rows=all.filter(r=>!symbol||r.symbol===symbol);
-  const cards=[['Setups',rows.length],...['Paper watch','Wait','Insufficient history'].map(k=>[k,rows.filter(r=>r.model.signal===k).length])];
+  const cards=modelCards(algo,rows);
   return <section style={{background:'white',color:'#172554',margin:12,padding:16,borderRadius:12,minWidth:0}}>
     <h2>{algo?'Algorithm AI Trading':abacus?'Abacus · Capital and P&L':'Analysis · Daily Paper Trading'}</h2>
     <p>Paper only · Main Admin · {algo?'Regular and early entries':'All four Paper Trading tabs'} · No orders are sent.</p>

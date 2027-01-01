@@ -59,3 +59,7 @@ const multi={...buy,lots:2,qty:20,fills:[{price:100,at:10},{price:90,at:19}]};
 assert.equal(capital([multi]).required,1900);
 assert.equal(capital([multi]).gross,1900);
 assert.equal(capital([multi]).peak,1900);
+
+import {modelCards} from '../lib/t1Analysis.mjs';
+assert.equal(modelCards(false,[sample,first,stopped]).length,0);
+assert.equal(modelCards(true,[{model:{signal:'Wait'}}])[2][1],1);
