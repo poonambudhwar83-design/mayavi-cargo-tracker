@@ -4,7 +4,8 @@ import {useEffect,useState} from 'react';
 import BooksStrategy from './BooksStrategy.js';
 import StockTradeResults from './StockTradeResults.js';
 import { activeStockMarkets as MARKETS } from '../lib/stocksMarkets.mjs';
-import { earlyPaperPlan, hasLiveScoreData } from '../lib/stocksScoreDisplay.mjs';
+import { buyPlan, indices as earlyIndices } from '../lib/earlyBuy.mjs';
+import { hasLiveScoreData } from '../lib/stocksScoreDisplay.mjs';
 const fmt=(x,d=2)=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toLocaleString('en-IN',{maximumFractionDigits:d});
 const time=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
 const box={border:'1px solid #cbd5e1',borderRadius:12,padding:14,background:'#fff',minWidth:0};
@@ -54,7 +55,10 @@ function IndexScoreDisplay({data,clock,error}){
   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,margin:'6px 0'}}>
    {[['ce','CALL','#166534'],['pe','PUT','#b91c1c']].map(([side,label,color])=>{
     const score=available?scores[side]:null;
-    const plan=earlyPaperPlan(data,side,live,clock);
+    const candidate=buyPlan(data,side,live,clock);
+    const tracked=data?.earlySync?.[side];
+    const saved=tracked?.plan;
+    const plan=candidate&&saved?{...candidate,...saved,target1:saved.t1,target2:saved.t2,pending:null}:candidate;
     const strike=data?.expectedWatch?.base?.[side]?.strike;
     return <div key={side} style={{padding:8,border:'1px solid #cbd5e1',borderRadius:8}}>
      <strong style={{color}}>{label} {score===null?'—':score+'/100'}</strong>
@@ -67,7 +71,9 @@ function IndexScoreDisplay({data,clock,error}){
       {data?.expiry&&!live?'Last expiry shown':'Expiry'} · {expiryLabel(data?.expiry)}
      </div>
      {plan&&<div style={{marginTop:6,lineHeight:1.5}}>
-      <strong style={{color}}>EARLY ENTRY · PAPER</strong>
+      <strong style={{color}}>{plan.pending?'WATCH · '+side.toUpperCase():tracked&&tracked.status!=='OPEN'?'PAPER CLOSED · '+tracked.status:'EARLY ENTRY · PAPER'}</strong>
+      {saved&&<div>BUY {saved.strike} {saved.side} · {tracked.status==='OPEN'?'Auto saved':'Recorded'}{tracked.hit_ms?' · T1 hit':''}</div>}
+      {!saved&&!plan.pending&&earlyIndices.includes(data.symbol)&&data.earlySync!=null&&<div style={{color:'#b91c1c'}}>Not saved · check paper journal</div>}
       <div>LTP ₹{fmt(plan.ltp)}</div>
       {plan.entry>0&&<strong>Entry (ask) ₹{fmt(plan.entry)}</strong>}
       {plan.pending?<div style={{color:'#92400e'}}>{plan.pending}</div>:<>

@@ -1,4 +1,5 @@
 'use client';
+import EarlyPaper from './EarlyPaper.js';
 import OptionComparison from './OptionComparison.js';
 import NiftyAnalysis from './NiftyAnalysis.js';
 import {useEffect,useState} from 'react';
@@ -44,16 +45,17 @@ if(restricted)return <>
   </nav>
   <StocksDashboard booksOnly={tab==='books'}/>
 </>;
-return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['compare','Buying vs Hedged Selling'],['books','Books Strategy'],['actual','Daily Actual P&L'],['nifty','NIFTY Analysis'],['banknifty','Bank Nifty Analysis'],['sensex','SENSEX Analysis'],['sensex-paper','SENSEX Paper Trading'],['old-statement','Old P&L Statement Upload'],['journal','My Trades']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav><section aria-label="Groww API approval" style={{margin:'0 12px 12px',padding:12,border:'1px solid #94a3b8',borderRadius:10,background:'#eff6ff',color:'#172554',display:'flex',flexWrap:'wrap',alignItems:'center',gap:10}}><a href="https://groww.in/trade-api/api-keys" target="_blank" rel="noopener noreferrer" style={{...button,background:'#1d4ed8',color:'#fff',textDecoration:'none',display:'inline-block'}}>Approve Groww API</a><span style={{fontSize:13}}>Opens Groww in a new tab. Approve your existing API key if listed, then return to Stocks and refresh. Approval does not itself verify live data.</span></section>{tab==='sensex-paper'?<SensexPaper/>:tab==='compare'?<OptionComparison/>:(tab==='nifty'||tab==='banknifty'||tab==='sensex')?<NiftyAnalysis sensex={tab==='sensex'} key={tab} bank={tab==='banknifty'}/>:tab==='journal'?<MyTradeJournal/>:tab==='actual'?<ActualLedger/>:tab==='old-statement'?<OldGrowwStatement/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
+return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['compare','Buying vs Hedged Selling'],['books','Books Strategy'],['actual','Daily Actual P&L'],['nifty','NIFTY Analysis'],['nifty-paper','NIFTY Paper Trading'],['banknifty','Bank Nifty Analysis'],['banknifty-paper','Bank Nifty Paper Trading'],['sensex','SENSEX Analysis'],['sensex-paper','SENSEX Paper Trading'],['old-statement','Old P&L Statement Upload'],['journal','My Trades']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav><section aria-label="Groww API approval" style={{margin:'0 12px 12px',padding:12,border:'1px solid #94a3b8',borderRadius:10,background:'#eff6ff',color:'#172554',display:'flex',flexWrap:'wrap',alignItems:'center',gap:10}}><a href="https://groww.in/trade-api/api-keys" target="_blank" rel="noopener noreferrer" style={{...button,background:'#1d4ed8',color:'#fff',textDecoration:'none',display:'inline-block'}}>Approve Groww API</a><span style={{fontSize:13}}>Opens Groww in a new tab. Approve your existing API key if listed, then return to Stocks and refresh. Approval does not itself verify live data.</span></section>{tab.endsWith('-paper')?<EarlyPaper key={tab} symbol={tab.split('-')[0].toUpperCase()}><ManualPaper symbol={tab.split('-')[0].toUpperCase()}/></EarlyPaper>:tab==='compare'?<OptionComparison/>:(tab==='nifty'||tab==='banknifty'||tab==='sensex')?<NiftyAnalysis sensex={tab==='sensex'} key={tab} bank={tab==='banknifty'}/>:tab==='journal'?<MyTradeJournal/>:tab==='actual'?<ActualLedger/>:tab==='old-statement'?<OldGrowwStatement/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
 
-const paperKey='mayavi.stocks.sensex.paper.v1';
+
 const paperFields=[
  ['strike','Strike',1,1000000],['lots','Lots',1,10000],['size','Units per lot',1,1000],
  ['buy','Buy premium (₹)',0.01,1000000],['exit','Exit premium (₹)',0,1000000],
  ['fees','Total costs (₹)',0,1000000]
 ];
-function SensexPaper(){
- const [draft,setDraft]=useState({option:'PE',strike:'82300',lots:'1',size:'20',buy:'401.60',exit:'391.60',fees:'0',expiry:''});
+function ManualPaper({symbol}){
+ const paperKey='mayavi.stocks.'+symbol.toLowerCase()+'.paper.v1';
+ const [draft,setDraft]=useState({option:'PE',strike:symbol==='SENSEX'?'82300':'',lots:'1',size:symbol==='SENSEX'?'20':'',buy:'401.60',exit:'391.60',fees:'0',expiry:''});
  const [rows,setRows]=useState([]);
  const [ready,setReady]=useState(false);
  const [error,setError]=useState('');
@@ -64,7 +66,7 @@ function SensexPaper(){
      setRows(saved);
      setReady(true);
    }catch{setError('Browser storage unavailable or damaged. Calculator only.');}
- },[]);
+ },[paperKey]);
  function save(next){
    try{
      localStorage.setItem(paperKey,JSON.stringify(next));
@@ -77,7 +79,7 @@ function SensexPaper(){
      .map(v=>String(v).replace(/[^a-zA-Z0-9.:-]/g,'')).join(','));
    const link=document.createElement('a');
    link.href=URL.createObjectURL(new Blob([['Date IST,Option,Strike,Expiry,Lots,Units per lot,Quantity,Buy INR,Exit INR,Costs INR,Net INR',...data].join('\r\n')],{type:'text/csv'}));
-   link.download='SENSEX-paper.csv';
+   link.download=symbol+'-paper.csv';
    link.click();
    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
  }
@@ -91,8 +93,8 @@ function SensexPaper(){
  const net=paisa(draft.exit)*qty-risk;
  const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,160px),1fr))',gap:12};
  const total=rows.reduce((sum,r)=>sum+r.net,0);
- return <section aria-label="SENSEX paper simulator" style={{margin:12,padding:16,background:'white',border:'1px solid #cbd5e1',borderRadius:12,color:'#172554'}}>
-   <h2 style={{margin:0}}>SENSEX Paper Trading</h2>
+ return <section aria-label={symbol+" paper simulator"} style={{margin:12,padding:16,background:'white',border:'1px solid #cbd5e1',borderRadius:12,color:'#172554'}}>
+   <h2 style={{margin:0}}>{symbol} manual practice</h2>
    <p>Buy options · Manual simulation only. Sample prices and lot size are editable. Check the contract size for your expiry. No broker orders or live quotes.</p>
    <form onSubmit={e=>{e.preventDefault();if(valid&&ready)save([{...draft,date:today(),qty,net},...rows]);}}>
      <div style={grid}>

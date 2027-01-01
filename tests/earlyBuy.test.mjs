@@ -1,0 +1,48 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {entries,observe,summarize,indices} from '../lib/earlyBuy.mjs';
+const now=Date.parse('2026-12-11T10:30:00+05:30');
+const expiry='2026-12-17',stamp=new Date(now).toISOString();
+const leg={strike:25000,bid:99,ask:100,quoteTime:now,volume:100,quoteLtp:99,delta:0.5};
+const atmQuote={strike:25000,ce:{...leg,key:'CALL'},pe:{...leg,key:'PUT'}};
+const d={symbol:'NIFTY',expiry,asOf:stamp,scoreCandleClosedAt:stamp,inHours:true,candleFresh:true,
+ dataCheck:{indexAligned:true},quoteFeed:{status:'LIVE_QUOTES_VERIFIED',receivedAt:stamp},atmQuote,
+ expectedWatch:{expiry,base:atmQuote},weighted:{availablePoints:10,scores:{ce:60,pe:40}},metrics:{atr:12}};
+const [plan]=entries(d,now);
+const r={plan,status:'OPEN',last_ms:now};
+const mark=(bid,ms=now+1000,key='CALL')=>observe(r,{bid,ask:bid+1,quoteTime:ms,key},ms);
+test('both buys for each index, entry locked to ask and fallback only when needed',()=>{
+ for(const symbol of indices){
+  const plans=entries({...d,symbol},now);
+  assert.deepEqual(plans.map(p=>p.side),['CE','PE']);
+  assert.deepEqual(plans.map(p=>[p.entry,p.stop,p.t1,p.t2]),[[100,94,106,112],[100,94,106,112]]);
+ }
+ const [p]=entries({...d,metrics:{}},now);
+ assert.deepEqual([p.stop,p.t1,p.t2],[90,110,120]);
+ const [technical]=entries({...d,conditionalPlan:{side:'CE',strike:25000,expiry,referencePrice:100,stop:91,target1:107,target2:121}},now);
+ assert.equal(technical.t2,121);
+});
+test('no stale, invalid, duplicate confirmed or out-of-window entries',()=>{
+ assert.equal(entries(d,now+92000),null);
+ assert.deepEqual(entries({...d,signal:{side:'CE'},weighted:{availablePoints:1,scores:{ce:60,pe:37}}},now),[]);
+ assert.deepEqual(entries({...d,atmQuote:{...atmQuote,ce:{...leg,key:'CALL',ask:0},pe:{...leg,key:'PUT',bid:1}}},now),[]);
+ assert.deepEqual(entries({...d,expiry:'2026-12-11',expectedWatch:{...d.expectedWatch,expiry:'2026-12-11'}},now),[]);
+});
+test('only later same-contract bids count and T1 survives SL',()=>{
+ assert.equal(mark(112,now),null);
+ assert.equal(mark(112,now+1000,'PUT'),null);
+ assert.equal(mark(112).status,'T2');
+ assert.equal(mark(94).status,'SL');
+ const first=mark(106);
+ assert.equal(first.status,'OPEN');
+ const end=observe({...r,hit_ms:first.hit,last_ms:first.at},{key:'CALL',bid:92,ask:93,quoteTime:now+2000},now+2000);
+ assert.equal(end.hit,first.at);
+ assert.equal(end.status,'SL');
+ assert.equal(mark(100,Date.parse('2026-12-11T15:26:00+05:30')).status,'EOD');
+ assert.equal(mark(100,Date.parse('2026-12-11T15:30:00+05:30')),null);
+});
+test('target rates only use completed verified rows',()=>{
+ const s=summarize([{status:'SL',hit_ms:now},{status:'T2',hit_ms:now},{status:'EOD'},{status:'OPEN'},{status:'UNVERIFIED'}]);
+ assert.deepEqual([s.wins,s.t2,s.miss,s.t1Rate,s.t2Rate],[2,1,1,'66.7%','33.3%']);
+ assert.equal(summarize([]).t1Rate,'—');
+});

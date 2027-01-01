@@ -1,3 +1,5 @@
+import {indices as earlyIndices} from '../../../lib/earlyBuy.mjs';
+import {scanEarly,monitorEarly,earlyReport,initEarly} from '../../../lib/earlyLedger.mjs';
 import { upcomingExpiries } from '../../../lib/stockExpiries.mjs';
 import {completedCandleMomentum} from '../../../lib/stocksCandleMomentum.mjs';
 import { earlyEntryWatch } from '../../../lib/stocksMomentum.mjs';
@@ -203,6 +205,11 @@ async function recoverClosingMarks(sql,today){
  return {marked,pending:pending.length};
 }
 
+async function earlyQuote(symbol,key){
+ const leg={key};
+ await enrich(instruments[symbol],leg);
+ return leg;
+}
 async function closePaperCron(request){
  const secret=process.env.CRON_SECRET;
  if(!secret||request.headers.get('authorization')!=='Bearer '+secret)return json({ok:false,error:'Unauthorized'},401);
@@ -212,9 +219,14 @@ async function closePaperCron(request){
  if(!db)return json({ok:false,error:'Paper DB unavailable'},503);
  const sql=neon(db);await initPaper(sql);
  if(minute>=930){
+  try{
+    await initEarly(sql);
+    await sql`UPDATE mayavi_early_buy SET status='UNVERIFIED',gap=true WHERE status='OPEN' AND trade_day<=${today}::date`;
+  }catch{console.warn('early_buy_close_failed');}
   const rows=await sql`UPDATE mayavi_stocks_paper_performance SET status='UNVERIFIED',closed_at=now(),coverage_gap=true WHERE status='OPEN' AND trade_day<=${today}::date RETURNING id`;
   const recovery=await recoverClosingMarks(sql,today);return json({ok:true,unverified:rows.length,...recovery});
  }
+ if(minute>=925)try{await monitorEarly(sql,today,earlyQuote);}catch{console.warn('early_buy_mark_failed');}
  const rows=await sql`SELECT *,expiry::text AS expiry_text FROM mayavi_stocks_paper_performance WHERE trade_day=${today}::date AND status='OPEN' ORDER BY opened_at LIMIT 100`;
  if(!rows.length)return json({ok:true,attempted:0,remaining:0});
  const quotes=new Map();let attempted=0;
@@ -385,6 +397,17 @@ const sql=neon(url);if(regularCron){const [u]=await sql`SELECT u.username FROM m
 if(!u?.is_active||(stocksOnly?(u.role!=='employee'||u.branch_scope!=='STOCKS'):u.role!=='admin')||Number(u.session_version)!==Number(session.sessionVersion||0))return json({ok:false,error:'Admin access required.'},403);}
 const q=new URL(request.url).searchParams;if(q.has('commodityQuote'))return await commoditySnapshot(q.get('commodityQuote'));const symbol=q.get('symbol')||'NIFTY',exchange=instruments[symbol];if(!Object.hasOwn(instruments,symbol))return json({ok:false,error:'Unsupported instrument.'},400);
 const today=day(),now=Date.now(),year=Number(today.slice(0,4));
+if(q.has('earlyReport')){
+ if(cron||regularCron||stocksOnly)return json({ok:false,error:'Admin access required.'},403);
+ const date=q.get('date')||today;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today)
+   return json({ok:false,error:'Invalid session date'},400);
+ const user=String(session.username).toLowerCase();
+ await sql`CREATE TABLE IF NOT EXISTS mayavi_stocks_auto_enrollment (username text PRIMARY KEY, enrolled_at timestamptz NOT NULL DEFAULT now())`;
+ await sql`INSERT INTO mayavi_stocks_auto_enrollment(username) VALUES(${user}) ON CONFLICT DO NOTHING`;
+ const closed=now>=Date.parse(today+'T15:30:00+05:30');
+ return json({ok:true,...await earlyReport(sql,user,date,today,closed)});
+}
 if(q.has('researchBacktest')||q.has('researchExpiryYear')){
  if(cron||regularCron)return json({ok:false,error:'Forbidden'},403);
  const d=q.get('researchBacktest'),y=Number(q.get('researchExpiryYear')||d?.slice(0,4));
@@ -443,6 +466,9 @@ const paperUser=cron?'':regularCron?query.get('paperUser'):String(session.userna
 if(q.get('momentumReport')==='1')return json({ok:false,error:'Momentum paper strategies are retired.'},410);
 if(retired.has(symbol)){if(!paperAvailable)return json({ok:false,error:'Paper history storage temporarily unavailable'},503);if(!paperActive)return json({ok:true,symbol,monitorOnly:true});await accessToken();const leg={key:paperActive.contract_key};await enrich(exchange,leg);await observePaper(sql,paperUser,paperActive,leg,paperActive.expiry_text,0);return json({ok:true,symbol,monitorOnly:true});}
 const market=marketClock(now);
+if(regularCron&&market.inHours&&earlyIndices.includes(symbol)){
+ try{await monitorEarly(sql,today,earlyQuote,symbol);}catch{console.warn('early_buy_monitor_failed',symbol);}
+}
 if(!cron&&(!market.inHours||!market.hasSessionCandles))return historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted:q.get('expiry')||''});
 if(cron&&!market.hasSessionCandles)return json({ok:true,skipped:true});
 await accessToken();
@@ -789,7 +815,18 @@ if(!regularCron&&!cron&&inHours&&candleFresh&&indexAligned&&['NIFTY','BANKNIFTY'
 const scoreCandleClosedAt=last?new Date(Date.parse(last[0])+300000).toISOString():null;
 const outlook=marketOutlook({rows:closed,sessionRows:todayClosed,previousClose,openingHigh,openingLow,live:inHours&&candleFresh,aligned:indexAligned,sessionDate:today});
 const expectedWatch=expectedOptionWatch({symbol,expiry,today,chain,atm,openingSpot:sunilOpening?.[1],historical:!inHours||!candleFresh});
-if(summaryOnly)return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{atr,rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
-return json({ok:true,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
+let earlySync=null;
+if(!stocksOnly&&!cron&&inHours&&earlyIndices.includes(symbol)){
+ const stamp=Date.now();
+ try{
+   earlySync=await scanEarly(sql,paperUser,{symbol,dataCheck,quoteFeed,expiry,expectedWatch,atmQuote,
+     scoreCandleClosedAt,weighted,conditionalPlan,signal,candleFresh,inHours,
+     asOf:new Date(stamp).toISOString(),metrics:{atr}},
+     new Map([atm.ce,atm.pe,watch,paperLeg].filter(x=>x?.key).map(x=>[x.key,x])),stamp);
+
+ }catch{earlySync='ERROR';console.warn('early_buy_scan_failed',symbol);}
+}
+if(summaryOnly)return json({ok:true,earlySync,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,signal,candleFresh,inHours,asOf:new Date().toISOString(),metrics:{atr,rsi:r,pcr,supertrendDirection:tech.supertrendDirection},watch:watch?{key:watch.key,bid:watch.bid,quoteTime:watch.quoteTime}:null});
+return json({ok:true,earlySync,symbol,spot,dataCheck,quoteFeed,expiry,outlook,expectedWatch,atmQuote,earlyWatch,scoreCandleClosedAt,earlyMomentumReason:earlySetup.reason,expiryPaper,booksExpiryPaper,directionalWatch,weighted,precision,conditionalPlan,paperError,paperRecording,expiries,chain,candles,history:{sessions:historySessions.length,candles:historical.length,from:historySessions[0]??null,to:prevSession??null,completedToday:todayClosed.length},metrics:{...tech,previousHigh,previousLow,previousClose,pivot,pivotR1:pivot===null?null:2*pivot-previousLow,pivotS1:pivot===null?null:2*pivot-previousHigh,openingHigh,openingLow,rsi:r,ema9:e9,ema21:e21,atr,pcr,callOI:coi,putOI:poi,callChange:cchg,putChange:pchg,support,resistance,maxPain,atm:atm.strike},signal,diagnostics:{readiness,checks,triggerHigh,triggerLow,lastCompletedAt:last?.[0]??null},research,asOf:new Date().toISOString(),candleFresh,inHours});
 }catch(e){return json({ok:false,error:/^Market provider/.test(e?.message||'')?e.message:'Market data or authentication temporarily unavailable.'},503);}
 }
