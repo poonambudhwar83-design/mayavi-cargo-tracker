@@ -3,6 +3,8 @@ import {readSession} from '../../../lib/mayaviAuth.js';
 import {accessToken,invalidateToken} from '../../../lib/personalGrowwAuth.js';
 import {indices,market,candles,liveCandle} from '../../../lib/niftyAnalysis.mjs';
 
+import {archiveRows,missingReports,parseReport,reportUrl} from '../../../lib/niftyArchive.mjs';
+
 export const dynamic='force-dynamic';
 export const maxDuration=60;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -25,6 +27,50 @@ function warning(err) {
   if (/401|403|approval|authenticat|token/i.test(err.message)) return 'Groww authentication unavailable. Check the existing API approval.';
   if (/429|rate limit/i.test(err.message)) return 'Groww rate limit reached. Refresh will retry.';
   return 'Groww candles missing or invalid. Check the last successful refresh.';
+}
+
+// Keep the legacy Groww cache intact. Each final NSE session has its own permanent row.
+async function niftySnapshot(sql) {
+  const now=Date.now(),clock=market(new Date(now));
+  await sql`CREATE TABLE IF NOT EXISTS mayavi_nifty_reports (
+    session_day text PRIMARY KEY, candle jsonb, attempted bigint NOT NULL)`;
+  const stored=await sql`SELECT * FROM mayavi_nifty_reports`;
+  const saved=stored.map(r=>r.candle).filter(Boolean);
+  const attempts=new Map(stored.map(r=>[r.session_day,Number(r.attempted)]));
+  const notices=[];
+  const missing=missingReports(clock,saved);
+  const pending=missing.filter(date=>now-(attempts.get(date)||0) >
+    (date===clock.date?300000:86400000));
+  // Bound recovery work after outages. Retry unpublished reports without replacing good rows.
+  await Promise.all(pending.slice(0,4).map(async date=>{
+    const claim=await sql`INSERT INTO mayavi_nifty_reports(session_day,attempted) VALUES (${date},${now})
+      ON CONFLICT(session_day) DO UPDATE SET attempted=excluded.attempted
+      WHERE mayavi_nifty_reports.candle IS NULL AND mayavi_nifty_reports.attempted<=${now-300000}
+      RETURNING session_day`;
+    if(!claim.length) return;
+    try {
+      const res=await fetch(reportUrl(date),{cache:'no-store',signal:AbortSignal.timeout(9000)});
+      if(!res.ok) throw Error('Report unavailable');
+      const row=parseReport(date,await res.text());
+      await sql`UPDATE mayavi_nifty_reports SET candle=${JSON.stringify(row)}::jsonb
+        WHERE session_day=${date} AND candle IS NULL`;
+      saved.push(row);
+    } catch { console.warn('NSE index report pending',date); }
+  }));
+  const history=archiveRows(saved);
+  const unresolved=missingReports(clock,saved);
+  if(unresolved.length) notices.push('No NSE report for '+unresolved.slice(0,5).join(', ')+
+    (unresolved.length>5?' and more':'')+'. These may be holidays or pending reports.');
+  let live=null;
+  if(clock.live) {
+    try {
+      const raw=await groww(indices.NIFTY.symbol,clock.date+' 09:15:00',clock.date+' '+clock.time,'1minute');
+      live=liveCandle(raw,clock,now);
+      if(live) live.previousClose=unresolved.some(d=>d>history[0].date)?null:history[0].close;
+      else notices.push('Waiting for a continuous Groww session from 09:15 IST.');
+    } catch(err) { notices.push(warning(err)); }
+  }
+  return {history,live,refreshed:now,notice:notices.join(' ')};
 }
 
 async function snapshot(sql,{id,symbol,sessions}) {
@@ -91,7 +137,7 @@ export async function GET(request) {
     }
     const minute=Math.floor(Date.now()/60000);
     if (recent.get(index)?.minute!==minute)
-      recent.set(index,{minute,result:snapshot(sql,indices[index])});
+      recent.set(index,{minute,result:index==='NIFTY'?niftySnapshot(sql):snapshot(sql,indices[index])});
     const result=await recent.get(index).result;
     return json(cron?{sessions:result.history.length,latest:result.history[0]?.date,notice:result.notice}:result);
   } catch {

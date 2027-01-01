@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {gapRow} from '../lib/niftyArchive.mjs';
 import {indices,analyze,summary,market} from '../lib/niftyAnalysis.mjs';
 
 const fmt=n=>n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -10,11 +11,19 @@ const cell={padding:'11px 10px',textAlign:'right',borderBottom:'1px solid #e2e8f
 const columns=['Date','Open','High','Low','Close','Positive Points','Negative Points','Net Points','Volatility','Change %','Trend','Status'];
 
 function DailyTable({rows,live=false}) {
+  const nifty=rows[0] && 'gap' in rows[0];
+  const headers=nifty?['Date','Previous close','Gap (pts)',...columns.slice(1)]:columns;
   return <div style={{overflowX:'auto',background:'white'}} tabIndex={0}>
     <table aria-label={live?'Live session':'Completed sessions'} style={{width:'100%',borderCollapse:'collapse',whiteSpace:'nowrap',fontSize:13}}>
-      <thead><tr>{columns.map(k=><th key={k} style={{...cell,background:'#e7eff9'}}>{k}</th>)}</tr></thead>
+      <thead><tr>{headers.map(k=><th key={k} style={{...cell,background:'#e7eff9'}}>{k}</th>)}</tr></thead>
       <tbody>{rows.map(r=><tr key={r.date}>
         <th scope="row" style={{...cell,position:'sticky',left:0,background:'#f8fafc'}}>{r.date}</th>
+        {nifty&&<>
+          <td style={cell}>{r.previousClose==null?'—':fmt(r.previousClose)}</td>
+          <td style={{...cell,color:r.gap>0?'#047857':r.gap<0?'#b91c1c':'inherit'}}>
+            {r.gap==null?'Pending':r.gap>0?'Up +'+fmt(r.gap):r.gap<0?'Down '+fmt(r.gap):'Flat 0.00'}
+          </td>
+        </>}
         {[r.open,r.high,r.low,r.close,r.positive,r.negative,r.net,r.volatility,r.change].map((v,i)=>
           <td key={i} style={{...cell,color:i<4||i===7||!v?'inherit':v>0?'#047857':'#b91c1c'}}>{fmt(v)}{i===8?'%':''}</td>)}
         <td style={cell}><strong style={{background:colors[r.trend],borderRadius:5,padding:5}}>{r.trend}</strong></td>
@@ -70,7 +79,7 @@ export default function NiftyAnalysis({bank=false}) {
       try {
         const res=await fetch(endpoint,{cache:'no-store',signal:controller.signal});
         const body=await res.json();
-        if (!res.ok) setData({notice:body.error||'Refresh unavailable.'});
+        if (!res.ok) setData(old=>({...old,live:null,notice:body.error||'Refresh unavailable.'}));
         else setData(body);
       } catch {
         if (!controller.signal.aborted) setData(old=>({...old,live:null,notice:'Connection lost. Displaying only previously loaded history.'}));
@@ -84,25 +93,31 @@ export default function NiftyAnalysis({bank=false}) {
   },[attempt,endpoint]);
   const valid=limit!=='' && Number.isFinite(+limit) && +limit>=0;
   const threshold=valid?+limit:50;
-  const rows=(data?.history||[]).map(r=>analyze(r,threshold));
+  const calculate=r=>analyze(bank?r:gapRow(r),threshold);
+  const history=(data?.history||[]).map(calculate);
+  const rows=history.slice(0,sessions);
   const cards=summary(rows,sessions);
   return <section style={{padding:12,color:'#172554',background:'#f4f7fb',minWidth:0,fontVariantNumeric:'tabular-nums'}}>
     <div style={{display:'flex',alignItems:'center',gap:14,flexWrap:'wrap'}}>
-      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>{title} Analysis</h2>Groww · NSE {spot} spot · IST</div>
+      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>{title} Analysis</h2>{bank?'Groww':'NSE daily reports · Groww live'} · NSE {spot} spot · IST</div>
       <label>Trend threshold ± <input type="number" min="0" step="any" value={limit} onChange={e=>setLimit(e.target.value)}
         style={{padding:8,width:82}}/> points</label>
       <button style={{...panel,cursor:'pointer'}} onClick={()=>setAttempt(n=>n+1)}>Refresh</button>
     </div>
     {!valid&&<p role="alert">Enter zero or a positive number. Using 50 points for now.</p>}
-    <p role="status">{!data?'Loading Groww sessions…':data.refreshed?'Last successful refresh · '+new Date(data.refreshed).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'No successful refresh available.'}</p>
+    <p role="status">{!data?'Loading sessions…':data.refreshed?'Last checked · '+new Date(data.refreshed).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'No successful refresh available.'}</p>
     {data?.notice&&<p role="alert" style={{...panel,background:'#fef3c7'}}>{data.notice}</p>}
     {data?.live&&<><h3>Today · Live</h3><p>Close shows the latest minute candle. This row is excluded from totals.</p>
-      <DailyTable live rows={[analyze(data.live,threshold)]}/></>}
+      <DailyTable live rows={[calculate(data.live)]}/></>}
     {cards?<><h3>Last {sessions} completed sessions</h3>
       <div style={grid}>{Object.entries(cards).map(([label,n])=><div style={panel} key={label}>
         <small>{label}</small><div style={{fontSize:23,fontWeight:700,marginTop:5}}>{label.endsWith('Days')?n:fmt(n)}</div>
       </div>)}</div>
-      <h3>Daily levels and movement</h3><DailyTable rows={rows}/>
+      <h3>Daily levels and movement{!bank&&' · Since 14 Dec 2026'}</h3>
+      {!bank&&<p>{history.length} sessions · {history.filter(r=>r.gap>0).length} gap up · {history.filter(r=>r.gap<0).length} gap down · {history.filter(r=>r.gap===0).length} flat.
+        {' '}Gap compares open with the previous close. Net compares close with open.</p>}
+      <DailyTable rows={history}/>
+      {!bank&&<h3>Last {sessions} sessions</h3>}
       <div style={{...grid,marginTop:16,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 330px),1fr))'}}>
         <Chart title="Points from open" rows={rows} series={[['positive','#047857'],['negative','#b91c1c']]}/>
         <Chart title="Daily range" rows={rows} series={[['volatility','#6d28d9']]}/>
