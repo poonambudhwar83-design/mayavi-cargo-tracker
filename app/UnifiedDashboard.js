@@ -7,6 +7,7 @@ import ImportFinanceSection from './ImportFinanceSection.js';
 import ImportCustomerAllocation from './ImportCustomerAllocation.js';
 import PaperNotes from './PaperNotes.js';
 import PersonalDailyExpensesDashboard from './PersonalDailyExpensesDashboard.js';
+import AdminPaper from './AdminPaper.js';
 import StocksDashboard from './StocksWithActualLedger.js';
 import LibraryDashboard from './LibraryDashboard.js';
 import CountryLoadAnalysisDashboard from './CountryLoadAnalysisDashboard.js';
@@ -218,8 +219,10 @@ export default function UnifiedDashboard(){
       ?<ImportFinanceSection/>
     :session?.role==='admin'&&selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'
       ?<ImportCustomerAllocation/>
+    :owner(session)&&selectedDashboard==='STOCKS2'
+      ?<AdminPaper algo/>
     :session?.role==='admin'&&selectedDashboard==='STOCKS'
-      ?<StocksDashboard/>
+      ?<StocksDashboard mainAdmin={owner(session)}/>
     :session?.role==='admin'&&selectedDashboard==='PAPER_NOTES'
       ?<PaperNotes/>
     :owner(session)&&selectedDashboard==='PERSONAL_ACCOUNTS'
@@ -251,6 +254,7 @@ export default function UnifiedDashboard(){
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_PROFIT')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_PROFIT'?'#dbeafe':'#fff',color:'#17419b'}}>IMPORT PROFIT SHEET</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('IMPORT_CUSTOMER_SUMMARY')} style={{...topAccountButton,background:selectedDashboard==='IMPORT_CUSTOMER_SUMMARY'?'#dbeafe':'#fff',color:'#17419b'}}>MONTHLY CUSTOMER SUMMARY</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('STOCKS')} style={{...topAccountButton,background:selectedDashboard==='STOCKS'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS</button>}
+      {owner(session)&&<button onClick={()=>setSelectedDashboard('STOCKS2')} style={{...topAccountButton,background:selectedDashboard==='STOCKS2'?'#dbeafe':'#fff',color:'#17419b'}}>STOCKS 2</button>}
       {owner(session)&&<button onClick={()=>setSelectedDashboard('PERSONAL_ACCOUNTS')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_ACCOUNTS'?'#dbeafe':'#fff',color:'#17419b'}}>Personal Accounts</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PERSONAL_DAILY_EXPENSES')} style={{...topAccountButton,background:selectedDashboard==='PERSONAL_DAILY_EXPENSES'?'#dbeafe':'#fff',color:'#17419b'}}>PERSONAL DAILY EXPENSES</button>}
       {session.role==='admin'&&<button onClick={()=>setSelectedDashboard('PAPER_NOTES')} style={{...topAccountButton,background:selectedDashboard==='PAPER_NOTES'?'#dbeafe':'#fff',color:'#17419b'}}>NOTES</button>}
