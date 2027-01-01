@@ -73,14 +73,16 @@ export default function EarlyPaper({symbol,children}){
      <p style={{color:scan?.verified&&!stale?'#166534':'#92400e'}}>
        {scan?'Last scan '+time(scan.stamp)+(scan.verified?' · verified snapshot':' · waiting for verified quotes')+(stale?' · no recent scan':''):'No scan recorded for this session.'}
      </p>
-     <div style={grid}>
-      {[['Trades',summary.total],['Closed',summary.closed],['T1 success',summary.wins+' · '+summary.t1Rate],
-        ['T2 success',summary.t2+' · '+summary.t2Rate],['Missed T1',summary.miss],['Still open',summary.open],
+     <div style={grid} aria-live="polite">
+      {[['Trades',summary.total],['Closed',summary.closed],['T1 hits · all trades',summary.total?summary.wins+'/'+summary.total+' · '+summary.t1AllRate:'—'],
+        ['T1 success · decided',summary.decided?summary.wins+'/'+summary.decided+' · '+summary.t1Rate:'—'],
+        ['T1 pending',summary.pending],
+        ['T2 · closed',summary.closed?summary.t2+'/'+summary.closed+' · '+summary.t2Rate:'—'],['Missed T1',summary.miss],['Still open',summary.open],
         ['Stop exits',summary.stopped],['Time exits',summary.timed],['Unverified',summary.unknown]].map(([label,value])=>
        <div key={label} style={{background:'#eff6ff',padding:12,borderRadius:9}}>{label}
         <strong style={{display:'block',fontSize:20}}>{value}</strong></div>)}
      </div>
-     <p>T1 success means the bid reached T1 before a stop or time exit. T2 hits are included in T1. Both rates use closed, verified trades only. A T1 hit followed by SL still counts for T1.</p>
+     <p>T1 counts as soon as a hit is recorded, even while T2 is open. Decided = T1 hits plus verified exits without T1. A later stop or T2 hit never removes or doubles a T1 hit. T2 uses verified closed trades.</p>
      <details><summary>How Mayavi records results</summary>
        <p>When technical levels and ATR × delta cannot supply valid targets, a labelled paper fallback uses approximately +10% / +20% and −10% SL, rounded to ₹0.05. The first buy locks the expiry, strike, SL and targets. Up to three distinct valid entry prices are averaged with one equal lot each before T1 or exit. One position counts once. Pending levels are skipped. Repeated prices are skipped. A fresh setup requires the previous signal to clear.</p>
        <p>We follow sampled bids until T2, SL or the first verified bid from 15:25 to 15:30. Without a closing quote an open trade becomes unverified. The background scanner normally checks each index every two minutes. Moves between checks can be missed. These are observed target rates, not fill or profit guarantees.</p>
@@ -92,12 +94,12 @@ export default function EarlyPaper({symbol,children}){
     <p>One open trade per contract. Both means the two signals appeared together at entry. Later entries keep the original label and targets.</p>
     {['Early Entry','Early Momentum','Both'].map(label=>{
       const s=summarize(rows.filter(r=>(r.plan.trigger||'Early Entry')===label));
-      return <p key={label}><strong>{label}</strong> · {s.total} trades · {s.closed} closed · T1 {s.t1Rate} · T2 {s.t2Rate}</p>;
+      return <p key={label}><strong>{label}</strong> · {s.total} trades · T1 {s.wins} hits · {s.decided} decided ({s.t1Rate}) · {s.pending} pending · T2 {s.t2} hits · {s.closed} closed ({s.t2Rate})</p>;
     })}
     <h3>Target method · {symbol}</h3>
     {[...new Set(rows.map(r=>r.plan.source))].map(source=>{
       const s=summarize(rows.filter(r=>r.plan.source===source));
-      return <p key={source}><strong>{source}</strong><br/>{s.closed} closed · T1 {s.t1Rate} · T2 {s.t2Rate}</p>;
+      return <p key={source}><strong>{source}</strong><br/>T1 {s.wins} hits · {s.decided} decided ({s.t1Rate}) · {s.pending} pending · T2 {s.t2} hits · {s.closed} closed ({s.t2Rate})</p>;
     })}
   </section>}
   {data&&!rows.length&&<div style={panel}>No Early Entry or Early Momentum trade recorded for {symbol} on this date.</div>}

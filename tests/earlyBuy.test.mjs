@@ -41,9 +41,9 @@ test('only later same-contract bids count and T1 survives SL',()=>{
  assert.equal(mark(100,Date.parse('2026-12-11T15:26:00+05:30')).status,'EOD');
  assert.equal(mark(100,Date.parse('2026-12-11T15:30:00+05:30')),null);
 });
-test('target rates only use completed verified rows',()=>{
+test('T1 uses decided outcomes and T2 uses verified closures',()=>{
  const s=summarize([{status:'SL',hit_ms:now},{status:'T2',hit_ms:now},{status:'EOD'},{status:'OPEN'},{status:'UNVERIFIED'}]);
- assert.deepEqual([s.wins,s.t2,s.miss,s.t1Rate,s.t2Rate],[2,1,1,'66.7%','33.3%']);
+ assert.deepEqual([s.wins,s.t2,s.miss,s.t1Rate,s.t2Rate],[2,1,1,'66.67%','33.33%']);
  assert.equal(summarize([]).t1Rate,'—');
 });
 test('three distinct equal buys count as one with original targets',()=>{
@@ -77,4 +77,20 @@ test('momentum alone and simultaneous signals produce just one matching plan',()
   assert.deepEqual(entries({...snapshot,earlyWatch:{side,strike:1}},now),[]);
   assert.equal(entries(snapshot,now+121000),null);
  }
+});
+test('two BANKNIFTY T1 hits count while open and do not double count after exit',()=>{
+ const rows=[{status:'OPEN',hit_ms:now},{status:'OPEN',hit_ms:now+1},{status:'SL'},{status:'OPEN'}];
+ const s=summarize(rows);
+ assert.deepEqual([s.wins,s.miss,s.pending,s.open,s.closed,s.decided],[2,1,1,3,1,3]);
+ assert.deepEqual([s.t1AllRate,s.t1Rate,s.t2Rate],['50%','66.67%','0%']);
+ rows[0].status='T2';
+ rows[1].status='SL';
+ assert.equal(summarize(rows).wins,2);
+ assert.equal(summarize(rows).miss,1);
+ assert.equal(summarize(rows).t2Rate,'33.33%');
+});
+test('unknown exit preserves a recorded T1 and never invents a miss',()=>{
+ const s=summarize([{status:'UNVERIFIED',hit_ms:now},{status:'UNVERIFIED'},{status:'OPEN'}]);
+ assert.deepEqual([s.wins,s.decided,s.miss,s.pending,s.t1Rate,s.t2Rate],[1,1,0,1,'100%','—']);
+ assert.equal(summarize([{status:'OPEN'}]).t1Rate,'—');
 });
