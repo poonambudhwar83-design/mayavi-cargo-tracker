@@ -12,7 +12,7 @@ export async function GET(request){
    const url=new URL(request.url);url.search='?stopHistory=1';
    const result=await stocks(new Request(url,{headers:request.headers}));
    const report=await result.json();
-   console.info('after_stop_review',report.state||'error',report.checked,report.remaining,report.incomplete);
+   console.info('after_stop_review',report.state||'error',report.checked,report.remaining,report.incomplete,report.hits,report.ambiguous);
    return Response.json({ok:report.ok===true},{status:result.status});
  }
  if([0,6].includes(ist.getUTCDay())||minute<555||minute>=930)return Response.json({ok:true,skipped:true});

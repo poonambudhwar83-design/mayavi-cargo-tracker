@@ -81,8 +81,8 @@ const recovery=t=>t.sl?t.recovered+' / '+t.sl+' ('+(100*t.recovered/t.sl).toFixe
 function laterResult(r){
   if(r.result!=='SL')return '—';
   const m=r.afterStop;
-  if(m?.at)return m.source?'T1 reached · Groww 1m high':'T1 reached · bid';
-  return ({miss:'T1 not reached · Groww 1m',ambiguous:'SL minute · order unclear',
+  if(m?.at)return m.source?'T1 reached · '+m.source+' high':'T1 reached · bid';
+  return ({miss:'T1 not reached · Groww',ambiguous:'SL minute · order unclear',
     gaps:'Incomplete candles',empty:'No candles returned',invalid:'Check contract details'})[m?.state]||
     (m?.last?'Sampled bids only':'Awaiting price history');
 }
@@ -102,7 +102,7 @@ function Daily({day,onDay,register,refresh}){
         }
         let report;
         do{
-          setNotice('Checking Groww one-minute candles…');
+          setNotice('Checking Groww candles…');
           const res=await fetch('/api/stocks?stopHistory=1&date='+day,{method:'POST',
             headers:{'x-paper-review':'1'},cache:'no-store',signal:cancel.signal});
           report=await res.json();
@@ -110,7 +110,7 @@ function Daily({day,onDay,register,refresh}){
           if(cancel.signal.aborted)return;
         }while(report.state==='checking');
         setNotice(report.state==='provider'?'Groww history unavailable. Check API approval and retry.':
-          report.state==='pending'?'Waiting for market close.':'Historical check complete. Candle times show the minute, not the exact second.');
+          report.state==='pending'?'Waiting for market close.':'Historical check complete. Candle times mark the start of each 1m or 5m interval.');
         refresh();
       }catch{if(!cancel.signal.aborted)setNotice('Price history could not be checked. Retry below.');}
     }
@@ -156,7 +156,7 @@ function Daily({day,onDay,register,refresh}){
       for(const [title,values] of [['Day summary',[[day,partial?'Partial':'Complete'],metrics,...groups,...capitalLines,
         ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Net includes ₹30 per priced position.'],
         ['Blank P&L excluded. Quote gaps can affect accuracy.'],
-        ['T1 after SL includes later bids and Groww 1m highs. A candle touch is not a confirmed fill. Original losses remain.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
+        ['T1 after SL includes later bids and Groww candle highs. A candle touch is not a confirmed fill. Original losses remain.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
         const sheet=x.utils.aoa_to_sheet(values);
         sheet['!cols']=(values[1]||values[0]).map((_,i)=>({wch:i===18?65:i===16?36:18}));
         if(title!=='Day summary')sheet['!autofilter']={ref:sheet['!ref']};
@@ -176,7 +176,7 @@ function Daily({day,onDay,register,refresh}){
     {total.sl>0&&<section style={{...control,background:'#f0f9ff',marginTop:12}}>
       <strong style={{fontSize:18}}>T1 after SL · {recovery(total)}</strong>
       <p>{total.recovered} reached T1 later · {total.sl-total.unknown-total.recovered} did not reach T1 · {total.unknown} unresolved</p>
-      <small>Later bids and Groww one-minute highs are labelled separately. A traded high does not guarantee a fill. Same-minute highs alone cannot show whether T1 came after SL. Original losses and brokerage stay unchanged.</small>
+      <small>Later bids and Groww candle highs are labelled separately. A traded high does not guarantee a fill. Same-minute highs alone cannot show whether T1 came after SL. Original losses and brokerage stay unchanged.</small>
       {hasStops&&<p role="status">{notice} <button style={control} disabled={notice.startsWith('Checking')} onClick={()=>retry(n=>n+1)}>Check history</button></p>}
     </section>}
     <h3>Daily register · 30 calendar days through {day}</h3>

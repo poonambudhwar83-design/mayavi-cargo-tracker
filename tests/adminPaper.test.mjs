@@ -142,3 +142,9 @@ if(Date.now()>end+60000){
  assert.equal(historyResult.hits,2);
  assert.equal(savedHistory.length,2);
 }
+const earlierStop={...stopCase,last_ms:end-420000};
+const wideBars=[[new Date(end-600000).toISOString(),90,95,80,92],[new Date(end-300000).toISOString(),92,105,91,100]];
+assert.equal(reviewCandles(earlierStop,[],wideBars).interval,5);
+assert.equal(reviewCandles(stopCase,[],wideBars).state,'empty');
+wideBars[1][2]=100;
+assert.equal(reviewCandles(earlierStop,[],wideBars).state,'miss');
