@@ -57,7 +57,7 @@ export default function AdminPaper({algo=false}){
     {research&&current?.history&&<MonteCarlo key={day+symbol} day={day} symbol={symbol} history={current.history}/>}
     {algo&&signals&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
     <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!research&&!rows.length?'No paper trades recorded for this selection.':'')}</p>
-    {!algo&&current?.register?.length>0&&<Daily day={day} onDay={setDay} register={current.register}/>}
+    {!algo&&current?.register?.length>0&&<Daily day={day} onDay={setDay} refresh={()=>reload(v=>v+1)} register={current.register}/>}
     {algo&&signals&&rows.length>0&&<>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
         {cards.map(([k,v])=><div key={k} style={{padding:14,background:'#eff6ff',borderRadius:10}}>{k}<strong style={{display:'block',fontSize:22}}>{v}</strong></div>)}
@@ -78,13 +78,51 @@ const amount=n=><strong style={{color:n>0?'#047857':n<0?'#b91c1c':'#475569'}}>{m
 const bucket=r=>r.symbol+' '+r.expiry;
 const sessionTime=r=>new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'});
 const recovery=t=>t.sl?t.recovered+' / '+t.sl+' ('+(100*t.recovered/t.sl).toFixed(1)+'%)':'—';
-function Daily({day,onDay,register}){
+function laterResult(r){
+  if(r.result!=='SL')return '—';
+  const m=r.afterStop;
+  if(m?.at)return m.source?'T1 reached · Groww 1m high':'T1 reached · bid';
+  return ({miss:'T1 not reached · Groww 1m',ambiguous:'SL minute · order unclear',
+    gaps:'Incomplete candles',empty:'No candles returned',invalid:'Check contract details'})[m?.state]||
+    (m?.last?'Sampled bids only':'Awaiting price history');
+}
+function Daily({day,onDay,register,refresh}){
+  const [attempt,retry]=useState(0);
+  const [notice,setNotice]=useState('');
+  const hasStops=register.some(r=>r.day===day&&r.status==='SL'&&!r.hit&&!r.afterStop?.at);
+  useEffect(()=>{
+    setNotice('');
+    if(!hasStops)return;
+    const cancel=new AbortController();
+    async function check(){
+      try{
+        if(Date.now()<Date.parse(day+'T15:31:00+05:30')){
+          setNotice('Historical check available after 15:31 IST. Live bid tracking continues until market close.');
+          return;
+        }
+        let report;
+        do{
+          setNotice('Checking Groww one-minute candles…');
+          const res=await fetch('/api/stocks?stopHistory=1&date='+day,{method:'POST',
+            headers:{'x-paper-review':'1'},cache:'no-store',signal:cancel.signal});
+          report=await res.json();
+          if(!res.ok||!report.ok)throw Error();
+          if(cancel.signal.aborted)return;
+        }while(report.state==='checking');
+        setNotice(report.state==='provider'?'Groww history unavailable. Check API approval and retry.':
+          report.state==='pending'?'Waiting for market close.':'Historical check complete. Candle times show the minute, not the exact second.');
+        refresh();
+      }catch{if(!cancel.signal.aborted)setNotice('Price history could not be checked. Retry below.');}
+    }
+    check();
+    return ()=>cancel.abort();
+  },[day,attempt,hasStops]);
   const [sizes,setSizes]=useState({});
   const [error,setError]=useState('');
   const missing=[...new Set(register.filter(r=>!r.lot).map(bucket))];
   const history=register.map(r=>settlement(r,sizes[bucket(r)]));
   const trades=history.filter(r=>r.day===day).sort((a,b)=>b.opened-a.opened);
-  const dailyHeaders=['Date IST','Trades','T1','SL','Included','Gross ₹','Brokerage ₹','Net ₹','Result','Data','T1 after SL','No later data'];
+  const dailyHeaders=['Date IST','Trades','T1','SL','Included','Gross ₹','Brokerage ₹','Net ₹','Result','Data','T1 after SL','Unresolved'];
   const dailyLines=dailyBook(history).map(t=>[t.day,t.count,t.t1,t.sl,t.priced,t.net,t.fees,t.after,t.result,t.gap?'Quote gap':'',recovery(t),t.unknown]);
   const period=statement(history);
   const total=statement(trades);
@@ -96,7 +134,7 @@ function Daily({day,onDay,register}){
     ['Total buys ₹',funds.unknown?null:funds.gross],
     ['Capital needed at (IST)',!funds.unknown&&funds.peakAt?sessionTime({opened:funds.peakAt}):'—']
   ];
-  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','Gross ₹','Brokerage ₹','Net ₹','T1 after SL','No later data'];
+  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','Gross ₹','Brokerage ₹','Net ₹','T1 after SL','Unresolved'];
   const groups=[...indices,'Day total'].map(k=>{
     const t=k==='Day total'?total:statement(trades.filter(r=>r.symbol===k));
     return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net,t.fees,t.after,recovery(t),t.unknown];
@@ -108,8 +146,8 @@ function Daily({day,onDay,register}){
     (r.fills||[{at:r.opened,price:r.entry}]).map(b=>fmt(Number(b.price))+' @ '+sessionTime({opened:b.at})).join(' + '),
     r.exit==null?'—':sessionTime({opened:r.hitAt||r.lastAt}),
     r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status,r.pnl,r.pnl==null?null:brokerage,
-    r.result!=='SL'?'—':r.afterStop?.at?'T1 reached':r.afterStop?.last?(r.afterStop.gap?'Not observed · gaps':'Not observed'):'Unknown',
-    r.afterStop?.at?sessionTime({opened:r.afterStop.at}):'—',
+    laterResult(r),
+    r.afterStop?.at?(r.afterStop.source?sessionTime({opened:r.afterStop.at}).slice(0,5):sessionTime({opened:r.afterStop.at})):'—',
     r.afterStop?.last?sessionTime({opened:r.afterStop.last}):'—']);
   async function download(){
     try{
@@ -118,7 +156,7 @@ function Daily({day,onDay,register}){
       for(const [title,values] of [['Day summary',[[day,partial?'Partial':'Complete'],metrics,...groups,...capitalLines,
         ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Net includes ₹30 per priced position.'],
         ['Blank P&L excluded. Quote gaps can affect accuracy.'],
-        ['T1 after SL counts later observed bids / all SL exits. No later data means unknown. Original losses remain.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
+        ['T1 after SL includes later bids and Groww 1m highs. A candle touch is not a confirmed fill. Original losses remain.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
         const sheet=x.utils.aoa_to_sheet(values);
         sheet['!cols']=(values[1]||values[0]).map((_,i)=>({wch:i===18?65:i===16?36:18}));
         if(title!=='Day summary')sheet['!autofilter']={ref:sheet['!ref']};
@@ -137,8 +175,9 @@ function Daily({day,onDay,register}){
     <p>Estimated brokerage ₹{brokerage} per priced position, once across all its buys. Net excludes taxes and slippage.</p>
     {total.sl>0&&<section style={{...control,background:'#f0f9ff',marginTop:12}}>
       <strong style={{fontSize:18}}>T1 after SL · {recovery(total)}</strong>
-      <p>{total.recovered} reached T1 later · {total.sl-total.unknown-total.recovered} not observed reaching T1 · {total.unknown} without later data</p>
-      <small>Confirmed later bids at or above T1 on the same contract before market close, divided by all SL exits. Sampled quotes can miss touches. The original SL loss and brokerage stay unchanged.</small>
+      <p>{total.recovered} reached T1 later · {total.sl-total.unknown-total.recovered} did not reach T1 · {total.unknown} unresolved</p>
+      <small>Later bids and Groww one-minute highs are labelled separately. A traded high does not guarantee a fill. Same-minute highs alone cannot show whether T1 came after SL. Original losses and brokerage stay unchanged.</small>
+      {hasStops&&<p role="status">{notice} <button style={control} disabled={notice.startsWith('Checking')} onClick={()=>retry(n=>n+1)}>Check history</button></p>}
     </section>}
     <h3>Daily register · 30 calendar days through {day}</h3>
     <p>{dailyLines.length} trading days · {period.count} trades · {period.priced} included · Brokerage {money(period.fees)} · {period.priced<period.count?'Partial net':'Net'} {amount(period.after)}</p>

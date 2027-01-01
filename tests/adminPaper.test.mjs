@@ -119,3 +119,26 @@ assert.equal(after.recovered,1);
 assert.equal(after.sl,2);
 assert.equal(after.unknown,1);
 assert.equal(after.after,-90);
+
+import {instrument,reviewCandles,backfillStops} from '../lib/stopHistory.mjs';
+const end=Date.parse('2026-03-02T15:30:00+05:30');
+const stopCase={...stoppedRow,last_ms:end-155000,plan:{...record.plan,expiry:'2026-03-05',strike:25250}};
+const candles=[3,2,1].map(i=>[new Date(end-i*60000).toISOString(),95,100,90,96]);
+assert.equal(instrument(stopCase).groww_symbol,'NSE-NIFTY-05Mar26-25250-CE');
+assert.equal(instrument({...stopCase,symbol:'SENSEX'}).exchange,'BSE');
+assert.equal(reviewCandles(stopCase,candles).state,'miss');
+assert.equal(reviewCandles(stopCase,[]).state,'empty');
+assert.equal(reviewCandles(stopCase,candles.slice(1)).state,'gaps');
+candles[0][2]=110;
+assert.equal(reviewCandles(stopCase,candles).state,'ambiguous');
+candles[1][2]=105;
+assert.equal(reviewCandles(stopCase,candles).at,end-120000);
+const savedHistory=[];
+const historyResult=await backfillStops(async(q,...args)=>{
+ if(q[0].includes('SELECT b.id'))return [stopCase,{...stopCase,id:5}];
+ if(q[0].includes('INSERT INTO'))savedHistory.push(...JSON.parse(args[0]));
+},stopCase.day,async params=>{assert.equal(params.candle_interval,'1minute');return candles});
+if(Date.now()>end+60000){
+ assert.equal(historyResult.hits,2);
+ assert.equal(savedHistory.length,2);
+}

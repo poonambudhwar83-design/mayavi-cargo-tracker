@@ -8,6 +8,13 @@ export async function GET(request){
  const secret=process.env.CRON_SECRET;
  if(!secret||request.headers.get('authorization')!=='Bearer '+secret)return Response.json({ok:false,error:'Unauthorized'},{status:401});
  const ist=new Date(Date.now()+19800000),minute=ist.getUTCHours()*60+ist.getUTCMinutes();
+ if(minute>=932&&minute<990&&![0,6].includes(ist.getUTCDay())){
+   const url=new URL(request.url);url.search='?stopHistory=1';
+   const result=await stocks(new Request(url,{headers:request.headers}));
+   const report=await result.json();
+   console.info('after_stop_review',report.state||'error',report.checked,report.remaining,report.incomplete);
+   return Response.json({ok:report.ok===true},{status:result.status});
+ }
  if([0,6].includes(ist.getUTCDay())||minute<555||minute>=930)return Response.json({ok:true,skipped:true});
  const db=process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED;
  if(!db)return Response.json({ok:false,error:'Paper DB unavailable'},{status:503});

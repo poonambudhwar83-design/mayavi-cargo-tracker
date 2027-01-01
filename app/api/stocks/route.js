@@ -1,3 +1,5 @@
+import {backfillStops} from '../../../lib/stopHistory.mjs';
+import {validDay,permitted} from '../../../lib/adminPaper.mjs';
 import {indices as earlyIndices} from '../../../lib/earlyBuy.mjs';
 import {scanEarly,monitorEarly,earlyReport,initEarly} from '../../../lib/earlyLedger.mjs';
 import { upcomingExpiries } from '../../../lib/stockExpiries.mjs';
@@ -378,7 +380,27 @@ async function historicalWatch(sql,{symbol,exchange,today,year,now,expiryWanted=
   metrics:{...technical(all),rsi:rsi(a),ema9:ema(a,9),ema21:ema(a,21),previousHigh:high,previousLow:low,previousClose:last?.[4]??null,pivot,pivotR1:pivot===null?null:2*pivot-low,pivotS1:pivot===null?null:2*pivot-high,callOI:coi,putOI:poi,pcr:coi>0&&poi!==null?poi/coi:null,atm:atm?.strike??null}});
 }
 
+async function stopHistoryRequest(request,scheduled){
+ const auth=request.headers.get('authorization');
+ if(scheduled&&(!process.env.CRON_SECRET||auth!=='Bearer '+process.env.CRON_SECRET))return json({ok:false},403);
+ const session=scheduled?null:readSession(request);
+ if(!scheduled&&(session?.username!=='admin'||session.role!=='admin'||session.branchScope||request.headers.get('x-paper-review')!=='1'))return json({ok:false},403);
+ const today=day(),date=scheduled?today:new URL(request.url).searchParams.get('date');
+ if(!validDay(date,today))return json({ok:false},400);
+ const sql=neon(process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED);
+ const [admin]=await sql`SELECT role,branch_scope,is_active,session_version FROM mayavi_users WHERE username='admin' LIMIT 1`;
+ if(!admin?.is_active||admin.role!=='admin'||admin.branch_scope||(!scheduled&&!permitted(session,admin)))return json({ok:false},403);
+ const result=await backfillStops(sql,date,async params=>cleanCandles((await provider('/v1/historical/candles',params))?.candles,1));
+ return json({ok:true,...result});
+}
+export async function POST(request){
+ if(new URL(request.url).searchParams.get('stopHistory')!=='1')return json({ok:false},404);
+ try{return await stopHistoryRequest(request,false);}catch{return json({ok:false},503);}
+}
 export async function GET(request){
+if(new URL(request.url).searchParams.get('stopHistory')==='1'){
+ try{return await stopHistoryRequest(request,true);}catch{return json({ok:false},503);}
+}
 try{
 if(new URL(request.url).searchParams.get('paperClose')==='1')return await closePaperCron(request);
 const query=new URL(request.url).searchParams,cron=query.get('sunilCron')==='1',regularCron=query.get('regularCron')==='1';
