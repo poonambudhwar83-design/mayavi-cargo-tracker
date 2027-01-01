@@ -44,4 +44,80 @@ if(restricted)return <>
   </nav>
   <StocksDashboard booksOnly={tab==='books'}/>
 </>;
-return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['compare','Buying vs Hedged Selling'],['books','Books Strategy'],['actual','Daily Actual P&L'],['nifty','NIFTY Analysis'],['banknifty','Bank Nifty Analysis'],['sensex','SENSEX Analysis'],['old-statement','Old P&L Statement Upload'],['journal','My Trades']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav><section aria-label="Groww API approval" style={{margin:'0 12px 12px',padding:12,border:'1px solid #94a3b8',borderRadius:10,background:'#eff6ff',color:'#172554',display:'flex',flexWrap:'wrap',alignItems:'center',gap:10}}><a href="https://groww.in/trade-api/api-keys" target="_blank" rel="noopener noreferrer" style={{...button,background:'#1d4ed8',color:'#fff',textDecoration:'none',display:'inline-block'}}>Approve Groww API</a><span style={{fontSize:13}}>Opens Groww in a new tab. Approve your existing API key if listed, then return to Stocks and refresh. Approval does not itself verify live data.</span></section>{tab==='compare'?<OptionComparison/>:(tab==='nifty'||tab==='banknifty'||tab==='sensex')?<NiftyAnalysis sensex={tab==='sensex'} key={tab} bank={tab==='banknifty'}/>:tab==='journal'?<MyTradeJournal/>:tab==='actual'?<ActualLedger/>:tab==='old-statement'?<OldGrowwStatement/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
+return <><nav aria-label="Stocks tabs" style={{display:'flex',gap:8,padding:12,flexWrap:'wrap'}}>{[['stocks','Strategies / Paper Trading'],['compare','Buying vs Hedged Selling'],['books','Books Strategy'],['actual','Daily Actual P&L'],['nifty','NIFTY Analysis'],['banknifty','Bank Nifty Analysis'],['sensex','SENSEX Analysis'],['sensex-paper','SENSEX Paper Trading'],['old-statement','Old P&L Statement Upload'],['journal','My Trades']].map(([id,label])=><button key={id} onClick={()=>setTab(id)} aria-pressed={tab===id} style={{...button,background:tab===id?'#dbeafe':'#fff'}}>{label}</button>)}</nav><section aria-label="Groww API approval" style={{margin:'0 12px 12px',padding:12,border:'1px solid #94a3b8',borderRadius:10,background:'#eff6ff',color:'#172554',display:'flex',flexWrap:'wrap',alignItems:'center',gap:10}}><a href="https://groww.in/trade-api/api-keys" target="_blank" rel="noopener noreferrer" style={{...button,background:'#1d4ed8',color:'#fff',textDecoration:'none',display:'inline-block'}}>Approve Groww API</a><span style={{fontSize:13}}>Opens Groww in a new tab. Approve your existing API key if listed, then return to Stocks and refresh. Approval does not itself verify live data.</span></section>{tab==='sensex-paper'?<SensexPaper/>:tab==='compare'?<OptionComparison/>:(tab==='nifty'||tab==='banknifty'||tab==='sensex')?<NiftyAnalysis sensex={tab==='sensex'} key={tab} bank={tab==='banknifty'}/>:tab==='journal'?<MyTradeJournal/>:tab==='actual'?<ActualLedger/>:tab==='old-statement'?<OldGrowwStatement/>:<StocksDashboard booksOnly={tab==='books'}/>}</>;}
+
+const paperKey='mayavi.stocks.sensex.paper.v1';
+const paperFields=[
+ ['strike','Strike',1,1000000],['lots','Lots',1,10000],['size','Units per lot',1,1000],
+ ['buy','Buy premium (₹)',0.01,1000000],['exit','Exit premium (₹)',0,1000000],
+ ['fees','Total costs (₹)',0,1000000]
+];
+function SensexPaper(){
+ const [draft,setDraft]=useState({option:'PE',strike:'82300',lots:'1',size:'20',buy:'401.60',exit:'391.60',fees:'0',expiry:''});
+ const [rows,setRows]=useState([]);
+ const [ready,setReady]=useState(false);
+ const [error,setError]=useState('');
+ useEffect(()=>{
+   try{
+     const saved=JSON.parse(localStorage.getItem(paperKey)||'[]');
+     if(!Array.isArray(saved)||!saved.every(r=>r&&Number.isSafeInteger(r.net)))throw Error();
+     setRows(saved);
+     setReady(true);
+   }catch{setError('Browser storage unavailable or damaged. Calculator only.');}
+ },[]);
+ function save(next){
+   try{
+     localStorage.setItem(paperKey,JSON.stringify(next));
+     setRows(next);
+     setError('');
+   }catch{setError('Could not save changes. Check browser storage.');}
+ }
+ function download(){
+   const data=rows.map(r=>[r.date,r.option,r.strike,r.expiry,r.lots,r.size,r.qty,r.buy,r.exit,r.fees,(r.net/100).toFixed(2)]
+     .map(v=>String(v).replace(/[^a-zA-Z0-9.:-]/g,'')).join(','));
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(new Blob([['Date IST,Option,Strike,Expiry,Lots,Units per lot,Quantity,Buy INR,Exit INR,Costs INR,Net INR',...data].join('\r\n')],{type:'text/csv'}));
+   link.download='SENSEX-paper.csv';
+   link.click();
+   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ }
+ const field=k=>({value:draft[k],onChange:e=>setDraft({...draft,[k]:e.target.value}),
+   style:{width:'100%',minWidth:0,boxSizing:'border-box',padding:10,display:'block',border:'1px solid #94a3b8',borderRadius:6,background:'white',color:'#172554',fontSize:16}});
+ const valid=paperFields.every(([k,,min,max])=>draft[k]!==''&&+draft[k]>=min&&+draft[k]<=max&&
+   (min===1?Number.isInteger(+draft[k]):Math.abs(+draft[k]*100-paisa(draft[k]))<0.000001));
+ const qty=draft.lots*draft.size;
+ const paid=paisa(draft.buy)*qty;
+ const risk=paid+paisa(draft.fees);
+ const net=paisa(draft.exit)*qty-risk;
+ const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,160px),1fr))',gap:12};
+ const total=rows.reduce((sum,r)=>sum+r.net,0);
+ return <section aria-label="SENSEX paper simulator" style={{margin:12,padding:16,background:'white',border:'1px solid #cbd5e1',borderRadius:12,color:'#172554'}}>
+   <h2 style={{margin:0}}>SENSEX Paper Trading</h2>
+   <p>Buy options · Manual simulation only. Sample prices and lot size are editable. Check the contract size for your expiry. No broker orders or live quotes.</p>
+   <form onSubmit={e=>{e.preventDefault();if(valid&&ready)save([{...draft,date:today(),qty,net},...rows]);}}>
+     <div style={grid}>
+       <label>Option<select {...field('option')}><option>PE</option><option>CE</option></select></label>
+       <label>Expiry (optional)<input type="date" {...field('expiry')}/></label>
+       {paperFields.map(([k,label,min,max])=><label key={k}>{label}<input required type="number" min={min} max={max} step={min===1?1:0.01} {...field(k)}/></label>)}
+     </div>
+     <div aria-live="polite" style={{...grid,margin:'16px 0'}}>
+       {[['Quantity',qty],['Premium paid',rupees(paid)],['Max loss incl. costs',rupees(risk)],['Net paper P&L',rupees(net)]].map(([name,value])=>
+         <div key={name} style={{background:'#eff6ff',padding:12,borderRadius:8,overflowWrap:'anywhere'}}>{name}
+           <strong style={{display:'block',fontSize:18,color:name==='Net paper P&L'?tone(net):'#172554'}}>{valid?value:'—'}</strong>
+         </div>)}
+     </div>
+     <button type="submit" style={{...button,background:'#1d4ed8',color:'white'}} disabled={!valid||!ready}>Save paper result</button>
+   </form>
+   <p>Net P&L = (exit premium − buy premium) × quantity − costs. Try a ₹10 change in premium to compare both outcomes.</p>
+   <h3 aria-live="polite">Paper journal ({rows.length}) · <span style={{color:tone(total)}}>{rupees(total)}</span></h3>
+   <p>Saved in this browser only. Separate from Daily Actual P&L and My Trades.</p>
+   {error&&<p role="alert">{error}</p>}
+   <button type="button" style={button} disabled={!rows.length} onClick={download}>Download CSV</button>
+   {rows.map((r,i)=><div key={i} style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',borderBottom:'1px solid #cbd5e1',padding:'12px 0'}}>
+     <div style={{marginRight:'auto'}}><strong>{r.date} · {r.strike} {r.option} {r.expiry&&' · Expiry '+r.expiry}</strong>
+       <div>{r.lots} × {r.size} = {r.qty} units · ₹{r.buy} → ₹{r.exit} · Costs ₹{r.fees}</div></div>
+     <strong style={{color:tone(r.net)}}>{rupees(r.net)}</strong>
+     <button type="button" style={button} onClick={()=>{if(window.confirm('Remove this paper result?'))save(rows.filter((_,j)=>j!==i));}}>Remove</button>
+   </div>)}
+ </section>;
+}
