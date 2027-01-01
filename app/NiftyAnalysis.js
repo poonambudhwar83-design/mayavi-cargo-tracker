@@ -52,7 +52,7 @@ function Chart({title,rows,series,lines=false}) {
       {!lines&&<path d={'M54 '+y(0)+' H364'} stroke="#64748b"/>}
       {series.map(([key,color])=><g key={key} fill={color}>
         {lines&&<polyline points={data.map((r,i)=>x(i)+','+y(r[key])).join(' ')} fill="none" stroke={color} strokeWidth="2"/>}
-        {data.map((r,i)=><g key={r.date}><title>{r.date} · {key} {fmt(r[key])}</title>
+        {data.map((r,i)=><g key={r.date}><title>{r.date+' · '+key+' '+fmt(r[key])}</title>
           {lines?<circle cx={x(i)} cy={y(r[key])} r="3"/>:
             <rect x={x(i)-9} width="18" y={Math.min(y(0),y(r[key]))} height={Math.abs(y(0)-y(r[key]))}/>}
         </g>)}
@@ -62,9 +62,9 @@ function Chart({title,rows,series,lines=false}) {
   </div>;
 }
 
-export default function NiftyAnalysis({bank=false}) {
-  const {title,spot,sessions}=bank?indices.BANKNIFTY:indices.NIFTY;
-  const endpoint=bank?'/api/stocks-nifty?index=BANKNIFTY':'/api/stocks-nifty';
+export default function NiftyAnalysis({bank=false,sensex=false}) {
+  const {title,spot,sessions}=sensex?indices.SENSEX:bank?indices.BANKNIFTY:indices.NIFTY;
+  const endpoint=sensex?'/api/stocks-nifty?index=SENSEX':bank?'/api/stocks-nifty?index=BANKNIFTY':'/api/stocks-nifty';
   const [data,setData]=useState(null);
   const [limit,setLimit]=useState('50');
   const [attempt,setAttempt]=useState(0);
@@ -99,7 +99,7 @@ export default function NiftyAnalysis({bank=false}) {
   const cards=summary(rows,sessions);
   return <section style={{padding:12,color:'#172554',background:'#f4f7fb',minWidth:0,fontVariantNumeric:'tabular-nums'}}>
     <div style={{display:'flex',alignItems:'center',gap:14,flexWrap:'wrap'}}>
-      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>{title} Analysis</h2>{bank?'Groww':'NSE daily reports · Groww live'} · NSE {spot} spot · IST</div>
+      <div style={{marginRight:'auto'}}><h2 style={{margin:0}}>{title} Analysis</h2>{sensex?'Groww · BSE':bank?'Groww · NSE':'NSE daily reports · Groww live · NSE'} {spot} spot · IST</div>
       <label>Trend threshold ± <input type="number" min="0" step="any" value={limit} onChange={e=>setLimit(e.target.value)}
         style={{padding:8,width:82}}/> points</label>
       <button style={{...panel,cursor:'pointer'}} onClick={()=>setAttempt(n=>n+1)}>Refresh</button>
@@ -123,6 +123,6 @@ export default function NiftyAnalysis({bank=false}) {
         <Chart title="Daily range" rows={rows} series={[['volatility','#6d28d9']]}/>
         <Chart title="Index levels" rows={rows} lines series={[['open','#0369a1'],['close','#c2410c']]}/>
       </div>
-    </>:data&&<p>Waiting for {sessions} verified daily candles.</p>}
+    </>:data&&<><p>Waiting for {sessions} verified daily candles.</p>{history.length>0&&<DailyTable rows={history}/>}</>}
   </section>;
 }

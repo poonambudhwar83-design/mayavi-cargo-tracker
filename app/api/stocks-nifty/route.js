@@ -3,15 +3,16 @@ import {readSession} from '../../../lib/mayaviAuth.js';
 import {accessToken,invalidateToken} from '../../../lib/personalGrowwAuth.js';
 import {indices,market,candles,liveCandle} from '../../../lib/niftyAnalysis.mjs';
 
+import {firstDay,sensexHistory} from '../../../lib/sensexHistory.mjs';
 import {archiveRows,missingReports,parseReport,reportUrl} from '../../../lib/niftyArchive.mjs';
 
 export const dynamic='force-dynamic';
-export const maxDuration=60;
+export const maxDuration=120;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 
-async function groww(symbol,start_time,end_time,candle_interval) {
+async function groww(symbol,start_time,end_time,candle_interval,exchange='NSE') {
   const url=new URL('https://api.groww.in/v1/historical/candles');
-  url.search=new URLSearchParams({exchange:'NSE',segment:'CASH',groww_symbol:symbol,
+  url.search=new URLSearchParams({exchange,segment:'CASH',groww_symbol:symbol,
     start_time,end_time,candle_interval});
   const token=await accessToken();
   const res=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json',
@@ -20,7 +21,7 @@ async function groww(symbol,start_time,end_time,candle_interval) {
   if (!res.ok) throw Error('HTTP '+res.status);
   const data=await res.json();
   if (data.status!=='SUCCESS' || !Array.isArray(data.payload?.candles)) throw Error('No candles');
-  return data.payload.candles;
+  return data.payload.candles.map(row=>/^\d{10,13}$/.test(String(row[0]))?[Number(row[0]),...row.slice(1)]:row);
 }
 
 function warning(err) {
@@ -69,6 +70,50 @@ async function niftySnapshot(sql) {
       if(live) live.previousClose=unresolved.some(d=>d>history[0].date)?null:history[0].close;
       else notices.push('Waiting for a continuous Groww session from 09:15 IST.');
     } catch(err) { notices.push(warning(err)); }
+  }
+  return {history,live,refreshed:now,notice:notices.join(' ')};
+}
+
+async function sensexSnapshot(sql){
+  const now=Date.now(),clock=market(new Date(now)),notices=[];
+  await sql`CREATE TABLE IF NOT EXISTS mayavi_sensex_archive(day text PRIMARY KEY, candle jsonb NOT NULL)`;
+  const existing=await sql`SELECT candle FROM mayavi_sensex_archive ORDER BY day DESC`;
+  const saved=new Map(existing.map(({candle})=>[candle.date,candle]));
+  const read=(start,end,interval)=>groww('BSE-SENSEX',start,end,interval,'BSE');
+  const latest=existing[0]?.candle.date;
+  const due=clock.closed?clock.date:market(new Date(Date.parse(clock.date)-86400000)).date;
+  if(!latest||latest<due||existing.length<13||clock.closed){
+    try{
+      const end=clock.date+' '+clock.time;
+      const daily=candles(await read('2026-12-11 00:00:00',end,'1day'),clock);
+      const todo=daily.filter(r=>r.date>=firstDay&&(!saved.has(r.date)||r.date===clock.date));
+      // Request bounded windows, including the first reference close in daily only.
+      let pending=todo;
+      for(let count=0;count<4&&pending.length;count++){
+        const last=pending[0].date;
+        const from=new Date(Date.parse(last)-6*86400000).toISOString().slice(0,10);
+        const raw=await read(from+' 09:15:00',last+' 15:30:00','5minute');
+        const rows=sensexHistory(raw,daily,clock);
+        for(const row of rows){
+          await sql`INSERT INTO mayavi_sensex_archive(day,candle) VALUES(${row.date},${JSON.stringify(row)}::jsonb)
+            ON CONFLICT(day) DO UPDATE SET candle=excluded.candle`;
+          saved.set(row.date,row);
+        }
+        pending=pending.filter(r=>r.date<from);
+      }
+      const missing=todo.filter(r=>!saved.has(r.date));
+      if(missing.length)notices.push('Incomplete BSE sessions pending: '+missing.map(r=>r.date).join(', '));
+      if(!daily.length||clock.closed&&!saved.has(clock.date))notices.push('No final BSE report yet. Check for holidays.');
+    }catch(err){notices.push(warning(err));}
+  }
+  let live=null;
+  const history=[...saved.values()].sort((a,b)=>b.date.localeCompare(a.date));
+  if(clock.live){
+    try{
+      live=liveCandle(await read(clock.date+' 09:15:00',clock.date+' '+clock.time,'1minute'),clock,Date.now());
+      if(live)live.previousClose=notices.length?null:history[0]?.close??null;
+      else notices.push('Waiting for a complete 09:15 BSE session.');
+    }catch(err){notices.push(warning(err));}
   }
   return {history,live,refreshed:now,notice:notices.join(' ')};
 }
@@ -124,7 +169,7 @@ async function snapshot(sql,{id,symbol,sessions}) {
 const recent=new Map();
 export async function GET(request) {
   const index=new URL(request.url).searchParams.get('index')??'NIFTY';
-  if(index!=='NIFTY' && index!=='BANKNIFTY') return json({error:'Invalid index.'},400);
+  if(index!=='NIFTY' && index!=='BANKNIFTY' && index!=='SENSEX') return json({error:'Invalid index.'},400);
   const cron=process.env.CRON_SECRET && request.headers.get('authorization')==='Bearer '+process.env.CRON_SECRET;
   const session=cron?null:readSession(request);
   if (!cron && session?.role!=='admin') return json({error:'Admin access required.'},403);
@@ -137,7 +182,7 @@ export async function GET(request) {
     }
     const minute=Math.floor(Date.now()/60000);
     if (recent.get(index)?.minute!==minute)
-      recent.set(index,{minute,result:index==='NIFTY'?niftySnapshot(sql):snapshot(sql,indices[index])});
+      recent.set(index,{minute,result:index==='SENSEX'?sensexSnapshot(sql):index==='NIFTY'?niftySnapshot(sql):snapshot(sql,indices[index])});
     const result=await recent.get(index).result;
     return json(cron?{sessions:result.history.length,latest:result.history[0]?.date,notice:result.notice}:result);
   } catch {
