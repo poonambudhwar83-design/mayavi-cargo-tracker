@@ -20,8 +20,9 @@ function Trade({r}){
      <b style={{color:unknown?'#854d0e':r.hit_ms?'#166534':r.status==='SL'?'#b91c1c':'#1e40af'}}>{status}</b>
    </div>
    <p style={{fontSize:13}}>Expiry {p.expiry} · Score {p.score}/100 · {p.source}</p>
+   {p.fills&&<p>{p.fills.length} equal paper lots · {p.fills.map(f=>money(f.price)+' at '+time(f.at)).join(' + ')}</p>}
    <div style={grid}>
-    {[['Entry ask',p.entry,p.opened],['Stop',p.stop,r.status==='SL'&&r.last_ms],
+    {[[ p.fills?'Avg entry':'Entry ask',p.entry,p.fills?null:p.opened],['Stop',p.stop,r.status==='SL'&&r.last_ms],
       ['T1',p.t1,r.hit_ms],['T2',p.t2,r.status==='T2'&&r.last_ms],
       ['Last bid',r.bid,r.bid!=null&&r.last_ms]].map(([label,price,stamp])=>
       <div key={label} style={{padding:9,borderRadius:7,background:stamp&&label.startsWith('T')?'#dcfce7':'#f1f5f9'}}>
@@ -73,7 +74,7 @@ export default function EarlyPaper({symbol,children}){
        {scan?'Last scan '+time(scan.stamp)+(scan.verified?' · verified snapshot':' · waiting for verified quotes')+(stale?' · no recent scan':''):'No scan recorded for this session.'}
      </p>
      <div style={grid}>
-      {[['Entries',summary.total],['Closed',summary.closed],['T1 success',summary.wins+' · '+summary.t1Rate],
+      {[['Trades',summary.total],['Closed',summary.closed],['T1 success',summary.wins+' · '+summary.t1Rate],
         ['T2 success',summary.t2+' · '+summary.t2Rate],['Missed T1',summary.miss],['Still open',summary.open],
         ['Stop exits',summary.stopped],['Time exits',summary.timed],['Unverified',summary.unknown]].map(([label,value])=>
        <div key={label} style={{background:'#eff6ff',padding:12,borderRadius:9}}>{label}
@@ -81,7 +82,7 @@ export default function EarlyPaper({symbol,children}){
      </div>
      <p>T1 success means the bid reached T1 before a stop or time exit. T2 hits are included in T1. Both rates use closed, verified trades only. A T1 hit followed by SL still counts for T1.</p>
      <details><summary>How Mayavi records results</summary>
-       <p>When technical levels and ATR × delta cannot supply valid targets, a labelled paper fallback uses approximately +10% / +20% and −10% SL, rounded to ₹0.05. Each complete Early Entry card locks its ask, expiry, strike, SL and targets. Pending levels are skipped. Repeat scans do not add another open buy on that contract. A fresh setup requires the previous signal to clear.</p>
+       <p>When technical levels and ATR × delta cannot supply valid targets, a labelled paper fallback uses approximately +10% / +20% and −10% SL, rounded to ₹0.05. The first buy locks the expiry, strike, SL and targets. Up to three distinct valid entry prices are averaged with one equal lot each before T1 or exit. One position counts once. Pending levels are skipped. Repeated prices are skipped. A fresh setup requires the previous signal to clear.</p>
        <p>We follow sampled bids until T2, SL or the first verified bid from 15:25 to 15:30. Without a closing quote an open trade becomes unverified. The background scanner normally checks each index every two minutes. Moves between checks can be missed. These are observed target rates, not fill or profit guarantees.</p>
      </details>
    </>}

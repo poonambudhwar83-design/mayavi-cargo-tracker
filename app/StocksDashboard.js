@@ -75,7 +75,7 @@ function IndexScoreDisplay({data,clock,error}){
       {saved&&<div>BUY {saved.strike} {saved.side} · {tracked.status==='OPEN'?'Auto saved':'Recorded'}{tracked.hit_ms?' · T1 hit':''}</div>}
       {!saved&&!plan.pending&&earlyIndices.includes(data.symbol)&&data.earlySync!=null&&<div style={{color:'#b91c1c'}}>Not saved · check paper journal</div>}
       <div>LTP ₹{fmt(plan.ltp)}</div>
-      {plan.entry>0&&<strong>Entry (ask) ₹{fmt(plan.entry)}</strong>}
+      {plan.entry>0&&<strong>{saved?.fills?'Avg entry × '+saved.fills.length:'Entry (ask)'} ₹{fmt(plan.entry)}</strong>}
       {plan.pending?<div style={{color:'#92400e'}}>{plan.pending}</div>:<>
        <div style={{color:'#b91c1c'}}>SL ₹{fmt(plan.stop)}</div>
        <div>Target 1 ₹{fmt(plan.target1)}</div>
@@ -261,7 +261,8 @@ function EarlyTargets({rows,clock,refresh}){
    const id=r.symbol+'|'+r.plan.key+'|'+r.plan.opened;
    const prev=records.get(id);
    if(prev&&prev.status!=='OPEN'&&r.status==='OPEN')return;
-   records.set(id,{...prev,...r,hit_ms:r.hit_ms||prev?.hit_ms});
+   const plan=(prev?.plan.fills?.length||1)>(r.plan.fills?.length||1)?prev.plan:r.plan;
+   records.set(id,{...prev,...r,plan,hit_ms:r.hit_ms||prev?.hit_ms});
  }
  if(report?.date===day)report.rows.forEach(add);
  for(const {k,d} of rows){
@@ -283,19 +284,20 @@ function EarlyTargets({rows,clock,refresh}){
      </div>
      <div style={{fontSize:13,margin:'5px 0 10px'}}>Expiry {p.expiry} · {time(p.opened)} IST</div>
      <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:6}}>
-       {[['Entry',p.entry,'#1e40af','#dbeafe'],['SL',p.stop,'#991b1b','#fee2e2'],
+       {[[p.fills?'Avg entry':'Entry',p.entry,'#1e40af','#dbeafe'],['SL',p.stop,'#991b1b','#fee2e2'],
          ['T1'+(r.hit_ms?' ✓':''),p.t1,'#166534','#dcfce7'],['T2'+(r.status==='T2'?' ✓':''),p.t2,'#166534','#dcfce7']].map(([label,value,color,background])=>
           <div key={label} style={{padding:8,borderRadius:6,color,background,overflowWrap:'anywhere'}}>
             {label} <strong>₹{fmt(value)}</strong>
           </div>)}
      </div>
+     {p.fills&&<div style={{marginTop:6}}>{p.fills.length} equal lots · {p.fills.map(f=>'₹'+fmt(f.price)).join(' + ')}</div>}
      <small>{p.source}{r.gap?' · Quote gap':''}</small>
    </article>;
  };
  const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,270px),1fr))',gap:10};
  return <section aria-label="Early entry targets" style={{...box,marginBottom:12,border:'2px solid #2563eb'}}>
    <h2 style={{margin:0,fontSize:19}}>EARLY ENTRY · T1 / T2 / SL</h2>
-   <p style={{fontSize:13,margin:'6px 0 10px'}}>Today · CE / PE paper buys · Original premiums from the journal. Separate from confirmed entries.</p>
+   <p style={{fontSize:13,margin:'6px 0 10px'}}>Today · CE / PE paper buys · Up to 3 equal entries per trade · Original targets and SL. Separate from confirmed entries.</p>
    {failed&&<p role="alert" style={{color:'#92400e'}}>Journal refresh unavailable. Saved levels may be out of date.</p>}
    {open.length?<div style={grid}>{open.map(card)}</div>:!failed&&<p>{report?.date===day?'No open early paper buys.':'Checking saved entries…'}</p>}
    {closed.length>0&&<details style={{marginTop:10}}><summary>Today’s closed and unverified entries ({closed.length})</summary><div style={grid}>{closed.map(card)}</div></details>}

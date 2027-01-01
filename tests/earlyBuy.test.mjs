@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {entries,observe,summarize,indices} from '../lib/earlyBuy.mjs';
+import {averagedPlan,entries,observe,summarize,indices} from '../lib/earlyBuy.mjs';
 const now=Date.parse('2026-12-11T10:30:00+05:30');
 const expiry='2026-12-17',stamp=new Date(now).toISOString();
 const leg={strike:25000,bid:99,ask:100,quoteTime:now,volume:100,quoteLtp:99,delta:0.5};
@@ -45,4 +45,19 @@ test('target rates only use completed verified rows',()=>{
  const s=summarize([{status:'SL',hit_ms:now},{status:'T2',hit_ms:now},{status:'EOD'},{status:'OPEN'},{status:'UNVERIFIED'}]);
  assert.deepEqual([s.wins,s.t2,s.miss,s.t1Rate,s.t2Rate],[2,1,1,'66.7%','33.3%']);
  assert.equal(summarize([]).t1Rate,'—');
+});
+test('three distinct equal buys count as one with original targets',()=>{
+ const next=(entry,t)=>({...plan,entry,opened:now+t,quote:now+t});
+ const two=averagedPlan(r,next(96,1000));
+ assert.equal(two.entry,98);
+ const three=averagedPlan({...r,plan:two},next(101,2000));
+ assert.equal(three.entry,99);
+ assert.equal(three.t1,plan.t1);
+ assert.equal(three.stop,plan.stop);
+ assert.equal(averagedPlan({...r,plan:three},next(97,3000)),null);
+ for(const p of [next(100,1000),next(96,0),{...next(96,1000),side:'PE'},{...next(96,1000),expiry:'2026-12-24'}])
+   assert.equal(averagedPlan(r,p),null);
+ assert.equal(averagedPlan({...r,hit_ms:now+1},next(98,1000)),null);
+ assert.equal(averagedPlan({...r,status:'SL'},next(98,1000)),null);
+ assert.equal(summarize([{plan:three,status:'T2',hit_ms:now+3000}]).total,1);
 });
