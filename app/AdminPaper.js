@@ -15,7 +15,7 @@ function Grid({headers,lines}){
   </table></div>;
 }
 
-export default function AdminPaper({algo=false,abacus=false}){
+export default function AdminPaper({algo=false}){
   const [day,setDay]=useState(today),[symbol,setSymbol]=useState(''),[version,reload]=useState(0);
   const [result,setResult]=useState(null);
   const url='/api/admin-paper?view='+(algo?'algo':'daily')+'&day='+day;
@@ -38,7 +38,7 @@ export default function AdminPaper({algo=false,abacus=false}){
   const rows=all.filter(r=>!symbol||r.symbol===symbol);
   const cards=modelCards(algo,rows);
   return <section style={{background:'white',color:'#172554',margin:12,padding:16,borderRadius:12,minWidth:0}}>
-    <h2>{algo?'Algorithm AI Trading':abacus?'Abacus · Capital and P&L':'Analysis · Daily Paper Trading'}</h2>
+    <h2>{algo?'Algorithm AI Trading':'Analysis · Daily Paper Trading'}</h2>
     <p>Paper only · Main Admin · {algo?'Regular and early entries':'All four Paper Trading tabs'} · No orders are sent.</p>
     <div style={flex}>
       <label>Session (IST) <input style={control} type="date" min="2000-01-01" max={today()} value={day} onChange={e=>{setDay(e.target.value);setSymbol('')}}/></label>
@@ -49,7 +49,7 @@ export default function AdminPaper({algo=false,abacus=false}){
     </div>
     {algo&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
     <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!rows.length?'No paper trades recorded for this selection.':'')}</p>
-    {!algo&&all.length>0&&<Daily abacus={abacus} key={day} day={day} rows={all}/>}
+    {!algo&&all.length>0&&<Daily key={day} day={day} rows={all}/>}
     {algo&&rows.length>0&&<>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
         {cards.map(([k,v])=><div key={k} style={{padding:14,background:'#eff6ff',borderRadius:10}}>{k}<strong style={{display:'block',fontSize:22}}>{v}</strong></div>)}
@@ -69,20 +69,20 @@ const money=n=>n==null?'—':n.toLocaleString('en-IN',{style:'currency',currency
 const amount=n=><strong style={{color:n>0?'#047857':n<0?'#b91c1c':'#475569'}}>{money(n)}</strong>;
 const bucket=r=>r.symbol+' '+r.expiry;
 const sessionTime=r=>new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'});
-function Daily({day,rows,abacus}){
+function Daily({day,rows}){
   const [sizes,setSizes]=useState({});
   const [error,setError]=useState('');
   const missing=[...new Set(rows.filter(r=>!r.lot).map(bucket))];
   const trades=rows.map(r=>settlement(r,sizes[bucket(r)]));
   const total=totals(trades);
   const partial=total.priced<total.count;
-  const funds=abacus?capital(trades):null;
-  const capitalLines=abacus?[
+  const funds=capital(trades);
+  const capitalLines=[
     ['Starting capital ₹',funds.required],
     ['Peak open premiums ₹',funds.unknown?null:funds.peak],
     ['Total buys ₹',funds.unknown?null:funds.gross],
     ['Capital needed at (IST)',!funds.unknown&&funds.peakAt?sessionTime({opened:funds.peakAt}):'—']
-  ]:[];
+  ];
   const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','P&L ₹'];
   const groups=[...indices,'Day total'].map(k=>{
     const t=k==='Day total'?total:totals(trades.filter(r=>r.symbol===k));
@@ -107,7 +107,7 @@ function Daily({day,rows,abacus}){
         if(title==='Trades')sheet['!autofilter']={ref:sheet['!ref']};
         x.utils.book_append_sheet(book,sheet,title);
       }
-      x.writeFile(book,(abacus?'Abacus-':'Analysis-')+day+'.xlsx');
+      x.writeFile(book,'Analysis-'+day+'.xlsx');
       setError('');
     }catch{setError('Excel download failed. Please retry.')}
   }
@@ -117,7 +117,7 @@ function Daily({day,rows,abacus}){
         <div key={title} style={{flex:'1 1 150px',background:'#eff6ff',padding:14,borderRadius:10}}>{title}<div style={{fontSize:21,fontWeight:700}}>{value}</div></div>)}
       <button style={control} onClick={download}>Download Excel</button>
     </div>
-    {abacus&&<>
+    <>
       <h3>Capital for all four indices</h3>
       <div style={flex}>{capitalLines.map(([label,v],i)=><div key={label} style={{flex:'1 1 150px',padding:14,borderRadius:10,background:i?'#f1f5f9':'#172554',color:i?'#172554':'white'}}>
         {label}<strong style={{display:'block',fontSize:21}}>{i===3?v:money(v)}</strong>
@@ -126,7 +126,7 @@ function Daily({day,rows,abacus}){
       <p>Peak open premiums count simultaneous positions at cost. Total buys include reused money. Estimates assume instant reuse after exit and exclude fees, taxes and slippage.</p>
       {funds.unknown>0&&<p role="status">Capital pending for {funds.unknown} trades with missing quantity or buy details.</p>}
       {funds.unreleased>0&&<p>{funds.unreleased} positions have no confirmed exit time. Their capital stays reserved.</p>}
-    </>}
+    </>
     {error&&<p role="alert">{error}</p>}
     <p>One lot per recorded buy. Each position exits at T1 if reached, even if it later stops out. Otherwise a stop exits at SL. Other closed positions use the recorded exit. Gross P&L excludes charges and slippage.</p>
     {missing.length>0&&<div style={flex}>Enter missing units per lot for this report
