@@ -1,4 +1,5 @@
 'use client';
+import {momentumOrder} from '../lib/stocksMomentum.mjs';
 import { expiryLabel } from '../lib/stockExpiries.mjs';
 import {useEffect,useState} from 'react';
 import BooksStrategy from './BooksStrategy.js';
@@ -41,26 +42,50 @@ function BooksAutomaticSetups({rows,clock}){
  const favored=fresh&&Math.max(w?.scores?.ce??0,w?.scores?.pe??0)>=75;
  return <article key={k} style={{...box,padding:10,borderColor:ready?tone:'#cbd5e1'}}><h4 style={{margin:'0 0 6px'}}>{marketLabel(k)}</h4><strong style={{display:'block',fontSize:17,color:tone}}>{ready?(side==='CE'?'CALL ':'PUT ')+plan.strike+' '+side:'WAIT / NO CONFIRMED ENTRY'}</strong><OptionWatchPair row={x} clock={clock}/><div style={{fontSize:12,fontWeight:700,marginTop:8}}>{ready?'BOOKS CONFIRMED PAPER PLAN':baseWatch?'MAYAVI PLAN — BOOKS WATCH ONLY':'BOOKS CONFIRMATION PENDING'}</div>{(plan||baseWatch)?<table style={{width:'100%',fontSize:13,textAlign:'left'}}><tbody>{[['Strike',(plan||baseWatch).strike+' '+(plan||baseWatch).side],['Expiry',d.expiry],['Entry',money((plan||baseWatch).entry)],['Target 1',money((plan||baseWatch).target1)],['Target 2',money((plan||baseWatch).target)],['Stop-loss',money((plan||baseWatch).stop)]].map(([label,value])=><tr key={label}><td>{label}</td><td style={{fontWeight:700,textAlign:'right'}}>{value}</td></tr>)}</tbody></table>:conditional?<FavorablePlan d={d} clock={clock}/>:<p style={{fontSize:12,color:'#92400e'}}>{favored?'Favorable score, but verified premium/technical plan or a mandatory entry check is missing. Entry and targets unavailable.':'No eligible technical trade plan. Watch strikes and expiry are shown above; entry, targets and stop are not confirmed.'}</p>}<p style={{fontSize:12,margin:'8px 0'}}>{ready?'Books confirmation passed — paper setup only.':!marketOpen?'Market closed — watch only.':!fresh?'Awaiting fresh data.':p?.blocked?.length?p.blocked[0]:'Waiting for original and Books confirmation.'}</p><details style={{fontSize:12}}><summary>Books confirmation details</summary><div>ADX {fresh?fmt(p?.metrics?.adx):'—'} · +DI {fresh?fmt(p?.metrics?.plusDI):'—'} · −DI {fresh?fmt(p?.metrics?.minusDI):'—'}</div>{fresh&&p?.gates?.map(g=><div key={g.label}>{g.ok?'PASS':'WAIT'} — {g.label}</div>)}</details></article>})}</div><small>Books applies additional confirmation filters to the unchanged Mayavi Original score and inherits its entry and exit levels. Conditional targets and original plans are labeled watch only until Books passes; no separate paper entry or broker orders. Scores are not probabilities.</small></section>;
 }
+// Display-only watch levels. Never submit a momentum watch to the Early Entry ledger.
+function momentumPreview(data,side,clock){
+ const leg=data.atmQuote[side],signal=data.signal;
+ if(signal?.side===side.toUpperCase()&&signal.key===leg.key&&signal.strike===data.atmQuote.strike&&
+    signal.stop>0&&signal.stop<signal.entry&&signal.entry<signal.target1&&signal.target1<signal.target)
+   return {ltp:leg.quoteLtp,entry:signal.entry,stop:signal.stop,target1:signal.target1,target2:signal.target,source:'Confirmed paper setup'};
+ const order=momentumOrder(leg,clock);
+ if(!order)return {ltp:leg.quoteLtp,pending:'Waiting for a valid bid and ask'};
+ // Keep the existing momentum target as T2 and mark one risk unit as T1.
+ const target1=Math.round((2*order.entry-order.stop)*20)/20;
+ if(!(order.entry<target1&&target1<order.target))return {ltp:leg.quoteLtp,pending:'Waiting for valid levels'};
+ return {ltp:leg.quoteLtp,entry:order.entry,stop:order.stop,target1,target2:order.target,
+   source:'Watch only · 1R / 1.5R · not recorded'};
+}
+
 function IndexScoreDisplay({data,clock,error}){
  const weighted=data?.weighted;
  const scores=weighted?.scores;
  const available=weighted?.availablePoints>0&&[scores?.ce,scores?.pe]
   .every(score=>Number.isFinite(score)&&score>=0&&score<=100);
- const live=available&&!error&&clock>=clientCooldownUntil&&hasLiveScoreData(data,clock);
+ const fresh=!error&&clock>=clientCooldownUntil&&hasLiveScoreData(data,clock);
+ const live=available&&fresh;
  const direction=!available||scores.ce===scores.pe?'Neutral':scores.ce>scores.pe?'Bullish':'Bearish';
  const directionColor=direction==='Bullish'?'#166534':direction==='Bearish'?'#b91c1c':'#475569';
- const early=live?data.earlyWatch:null;
+ const ist=new Date(clock+19800000);
+ const early=fresh&&ist.getUTCHours()*60+ist.getUTCMinutes()<910&&data.expiry>sessionDay(clock)&&
+   data.earlyWatch?.strike===data.atmQuote.strike?data.earlyWatch:null;
  return <div aria-label="Mayavi CALL and PUT scores" style={{margin:'8px 0',fontSize:13}}>
   {available&&<strong style={{color:directionColor}}>Score direction · {direction}</strong>}
   <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,margin:'6px 0'}}>
    {[['ce','CALL','#166534'],['pe','PUT','#b91c1c']].map(([side,label,color])=>{
     const score=available?scores[side]:null;
     const candidate=live?buyPlan(data,side,live,clock):null;
-    const tracked=data?.earlySync?.[side];
+    const momentum=early?.side===side.toUpperCase();
+    const leg=data?.atmQuote?.[side];
+    const record=data?.earlySync?.[side];
+    const tracked=record?.plan?.key===leg?.key&&record?.plan?.side===side.toUpperCase()&&
+      record.plan.strike===data?.atmQuote?.strike&&record.plan.expiry===data.expiry?record:null;
     const saved=tracked?.plan;
-    const plan=candidate&&saved?{...candidate,...saved,target1:saved.t1,target2:saved.t2,pending:null}:candidate;
-    const strike=data?.expectedWatch?.base?.[side]?.strike;
-    return <div key={side} style={{padding:8,border:'1px solid #cbd5e1',borderRadius:8}}>
+    const preview=momentum&&!saved&&!candidate?momentumPreview(data,side,clock):null;
+    const plan=(momentum||candidate)&&saved?{...saved,ltp:leg.quoteLtp,target1:saved.t1,target2:saved.t2}:candidate||preview;
+    const strike=momentum?early.strike:data?.expectedWatch?.base?.[side]?.strike;
+    return <div key={side} style={{minWidth:0,overflowWrap:'anywhere',padding:8,border:'1px solid '+(momentum?color:'#cbd5e1'),borderRadius:8,background:momentum?(side==='ce'?'#f0fdf4':'#fff1f2'):'#fff'}}>
+     {momentum&&<div style={{fontSize:12,fontWeight:800,color}}>EARLY MOMENTUM</div>}
      <strong style={{color}}>{label} {score===null?'—':score+'/100'}</strong>
      {score!==null&&<div role="meter" aria-label={label+' score'} aria-valuenow={score} aria-valuemin={0} aria-valuemax={100}
       style={{height:6,background:'#e2e8f0',borderRadius:4,margin:'5px 0'}}>
@@ -68,18 +93,18 @@ function IndexScoreDisplay({data,clock,error}){
      </div>}
      <div>Expected strike {strike?fmt(strike,0)+' '+side.toUpperCase():'—'}</div>
      <div style={{fontWeight:700,fontSize:12,marginTop:4,color:'#334155'}}>
-      {data?.expiry&&!live?'Last expiry shown':'Expiry'} · {expiryLabel(data?.expiry)}
+      {data?.expiry&&!fresh?'Last expiry shown':'Expiry'} · {expiryLabel(data?.expiry)}
      </div>
      {plan&&<div style={{marginTop:6,lineHeight:1.5}}>
-      <strong style={{color}}>{plan.pending?'WATCH · '+side.toUpperCase():tracked&&tracked.status!=='OPEN'?'PAPER CLOSED · '+tracked.status:'EARLY ENTRY · PAPER'}</strong>
+      <strong style={{color}}>{plan.pending?'WATCH · '+side.toUpperCase():tracked&&tracked.status!=='OPEN'?'PAPER CLOSED · '+tracked.status:preview?'PAPER PREVIEW':'EARLY ENTRY · PAPER'}</strong>
       {saved&&<div>BUY {saved.strike} {saved.side} · {tracked.status==='OPEN'?'Auto saved':'Recorded'}{tracked.hit_ms?' · T1 hit':''}</div>}
-      {!saved&&!plan.pending&&earlyIndices.includes(data.symbol)&&data.earlySync!=null&&<div style={{color:'#b91c1c'}}>Not saved · check paper journal</div>}
+      {!preview&&!saved&&!plan.pending&&earlyIndices.includes(data.symbol)&&data.earlySync!=null&&<div style={{color:'#b91c1c'}}>Not saved · check paper journal</div>}
       <div>LTP ₹{fmt(plan.ltp)}</div>
       {plan.entry>0&&<strong>{saved?.fills?'Avg entry × '+saved.fills.length:'Entry (ask)'} ₹{fmt(plan.entry)}</strong>}
       {plan.pending?<div style={{color:'#92400e'}}>{plan.pending}</div>:<>
        <div style={{color:'#b91c1c'}}>SL ₹{fmt(plan.stop)}</div>
-       <div>Target 1 ₹{fmt(plan.target1)}</div>
-       <div>Target 2 ₹{fmt(plan.target2)}</div>
+       <div style={{color:'#166534',fontWeight:700}}>T1 ₹{fmt(plan.target1)}{tracked?.hit_ms?' ✓':''}</div>
+       <div style={{color:'#166534',fontWeight:700}}>T2 ₹{fmt(plan.target2)}{tracked?.status==='T2'?' ✓':''}</div>
        <small>{plan.source}</small>
       </>}
      </div>}
@@ -96,7 +121,7 @@ function IndexScoreDisplay({data,clock,error}){
   <div style={{marginTop:6}}><strong>Early momentum</strong> · {early?
    <>{early.strike} {early.side} watch · {early.reason}<br/>
     Trigger {fmt(early.breakout)} · Invalidation {fmt(early.invalidation)}</>:
-   live?data.earlyMomentumReason||'No setup detected':'Awaiting verified data'}</div>
+   fresh?data.earlyMomentumReason||'No setup detected':'Awaiting verified data'}</div>
  </div>;
 }
 function CompactIndexScores({rows,clock,onOpen}){
