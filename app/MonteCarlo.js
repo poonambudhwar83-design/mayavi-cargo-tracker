@@ -5,7 +5,7 @@ import css from './MonteCarlo.module.css';
 
 const rupees=n=>n.toLocaleString('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
 const pct=n=>(100*n).toFixed(1)+'%';
-const initial={source:"early",cash:100000,risk:1,cost:0,steps:30,runs:1000,days:60,mode:'t1',seed:42};
+const initial={source:"early",cash:100000,risk:1,cost:30,steps:30,runs:1000,days:60,mode:'t1',seed:42};
 
 function Fan({curve,cash}){
   const low=Math.min(...curve.map(c=>c[0]),cash*.99);
@@ -58,7 +58,7 @@ export default function MonteCarlo({history,day,symbol}){
       <label>Trade source<select name="source"><option value="early">Analysis tabs</option><option value="all">All index records</option></select></label>
       <label>Starting capital ₹<input name="cash" type="number" required min="1" max="1000000000" defaultValue={initial.cash}/></label>
       <label>Risk per trade %<input name="risk" type="number" required min="0.1" step="0.1" max="5" defaultValue={initial.risk}/></label>
-      <label>Cost per trade ₹<input name="cost" type="number" required min="0" step="0.01" max="100000" defaultValue="0"/></label>
+      <label>Cost per trade ₹<input name="cost" type="number" required min="0" step="0.01" max="100000" defaultValue={initial.cost}/></label>
       {[['days','History (days)',[1,7,30,60]],['steps','Trades per path',[10,30,50,100]],['runs','Simulations',[500,1000,5000]]].map(([k,title,options])=>
         <label key={k}>{title}<select name={k} defaultValue={initial[k]}>{options.map(v=><option key={v}>{v}</option>)}</select></label>)}
       <label>Exit rule<select name="mode"><option value="t1">T1 / SL</option><option value="recorded">Recorded exit</option></select></label>

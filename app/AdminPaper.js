@@ -1,7 +1,7 @@
 'use client';
 import MonteCarlo from './MonteCarlo.js';
 import {useEffect,useState} from 'react';
-import {indices,settlement,totals,capital,modelCards} from '../lib/t1Analysis.mjs';
+import {indices,settlement,statement,dailyBook,brokerage,capital,modelCards} from '../lib/t1Analysis.mjs';
 
 const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 const fmt=n=>n==null?'—':n.toFixed(2);
@@ -54,7 +54,7 @@ export default function AdminPaper({algo=false}){
     {research&&current?.history&&<MonteCarlo key={day+symbol} day={day} symbol={symbol} history={current.history}/>}
     {algo&&signals&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
     <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!research&&!rows.length?'No paper trades recorded for this selection.':'')}</p>
-    {!algo&&all.length>0&&<Daily key={day} day={day} rows={all}/>}
+    {!algo&&current?.register?.length>0&&<Daily day={day} onDay={setDay} register={current.register}/>}
     {algo&&signals&&rows.length>0&&<>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
         {cards.map(([k,v])=><div key={k} style={{padding:14,background:'#eff6ff',borderRadius:10}}>{k}<strong style={{display:'block',fontSize:22}}>{v}</strong></div>)}
@@ -74,12 +74,16 @@ const money=n=>n==null?'—':n.toLocaleString('en-IN',{style:'currency',currency
 const amount=n=><strong style={{color:n>0?'#047857':n<0?'#b91c1c':'#475569'}}>{money(n)}</strong>;
 const bucket=r=>r.symbol+' '+r.expiry;
 const sessionTime=r=>new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'});
-function Daily({day,rows}){
+function Daily({day,onDay,register}){
   const [sizes,setSizes]=useState({});
   const [error,setError]=useState('');
-  const missing=[...new Set(rows.filter(r=>!r.lot).map(bucket))];
-  const trades=rows.map(r=>settlement(r,sizes[bucket(r)]));
-  const total=totals(trades);
+  const missing=[...new Set(register.filter(r=>!r.lot).map(bucket))];
+  const history=register.map(r=>settlement(r,sizes[bucket(r)]));
+  const trades=history.filter(r=>r.day===day).sort((a,b)=>b.opened-a.opened);
+  const dailyHeaders=['Date IST','Trades','T1','SL','Included','Gross ₹','Brokerage ₹','Net ₹','Result','Data'];
+  const dailyLines=dailyBook(history).map(t=>[t.day,t.count,t.t1,t.sl,t.priced,t.net,t.fees,t.after,t.result,t.gap?'Quote gap':'']);
+  const period=statement(history);
+  const total=statement(trades);
   const partial=total.priced<total.count;
   const funds=capital(trades);
   const capitalLines=[
@@ -88,28 +92,28 @@ function Daily({day,rows}){
     ['Total buys ₹',funds.unknown?null:funds.gross],
     ['Capital needed at (IST)',!funds.unknown&&funds.peakAt?sessionTime({opened:funds.peakAt}):'—']
   ];
-  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','P&L ₹'];
+  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','Gross ₹','Brokerage ₹','Net ₹'];
   const groups=[...indices,'Day total'].map(k=>{
-    const t=k==='Day total'?total:totals(trades.filter(r=>r.symbol===k));
-    return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net];
+    const t=k==='Day total'?total:statement(trades.filter(r=>r.symbol===k));
+    return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net,t.fees,t.after];
   });
-  const headers=['#','Time IST','Index','Strike','Side','Result','P&L ₹','Avg buy','SL','T1','Exit','Points','Lots','Units/lot','Qty','Expiry','Strategy','Data','Buys (IST)','Exit time IST','Original status'];
-  const lines=trades.map((r,i)=>[i+1,sessionTime(r),r.symbol,Number(r.strike),r.side,r.result,r.pnl,
+  const headers=['#','Time IST','Index','Strike','Side','Result','Net ₹','Avg buy','SL','T1','Exit','Points','Lots','Units/lot','Qty','Expiry','Strategy','Data','Buys (IST)','Exit time IST','Original status','Gross ₹','Brokerage ₹'];
+  const lines=trades.map((r,i)=>[i+1,sessionTime(r),r.symbol,Number(r.strike),r.side,r.result,r.pnl==null?null:(Math.round(r.pnl*100)-brokerage*100)/100,
     r.entry,r.stop,r.t1,r.exit,r.points,r.lots,r.qty?r.qty/r.lots:null,r.qty,r.expiry,r.setup,
     [r.gap?'Quote gap':'',!r.lot?(r.qty?'Manual size':'Size missing'):''].filter(Boolean).join(' · ')||'Recorded',
     (r.fills||[{at:r.opened,price:r.entry}]).map(b=>fmt(Number(b.price))+' @ '+sessionTime({opened:b.at})).join(' + '),
     r.exit==null?'—':sessionTime({opened:r.hitAt||r.lastAt}),
-    r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status]);
+    r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status,r.pnl,r.pnl==null?null:brokerage]);
   async function download(){
     try{
       const x=await import('@e965/xlsx');
       const book=x.utils.book_new();
       for(const [title,values] of [['Day summary',[[day,partial?'Partial':'Complete'],metrics,...groups,...capitalLines,
-        ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Before costs.'],
-        ['Blank P&L excluded. Quote gaps can affect accuracy.']]],['Trades',[headers,...lines]]]){
+        ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Net includes ₹30 per priced position.'],
+        ['Blank P&L excluded. Quote gaps can affect accuracy.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
         const sheet=x.utils.aoa_to_sheet(values);
-        sheet['!cols']=values[1].map((_,i)=>({wch:i===18?65:i===16?36:18}));
-        if(title==='Trades')sheet['!autofilter']={ref:sheet['!ref']};
+        sheet['!cols']=(values[1]||values[0]).map((_,i)=>({wch:i===18?65:i===16?36:18}));
+        if(title!=='Day summary')sheet['!autofilter']={ref:sheet['!ref']};
         x.utils.book_append_sheet(book,sheet,title);
       }
       x.writeFile(book,'Analysis-'+day+'.xlsx');
@@ -118,10 +122,14 @@ function Daily({day,rows}){
   }
   return <>
     <div style={flex}>
-      {[[partial?'Day P&L · partial':'Day P&L',amount(total.net)],['Profit',amount(total.profit)],['Loss',amount(total.loss)],['Included',total.priced+' / '+total.count]].map(([title,value])=>
+      {[[partial?'Net · partial':'Day net P&L',amount(total.after)],['Gross P&L',amount(total.net)],['Brokerage',money(total.fees)],['Profit',amount(total.profit)],['Loss',amount(total.loss)],['Included',total.priced+' / '+total.count]].map(([title,value])=>
         <div key={title} style={{flex:'1 1 150px',background:'#eff6ff',padding:14,borderRadius:10}}>{title}<div style={{fontSize:21,fontWeight:700}}>{value}</div></div>)}
       <button style={control} onClick={download}>Download Excel</button>
     </div>
+    <p>Estimated brokerage ₹{brokerage} per priced position, once across all its buys. Net excludes taxes and slippage.</p>
+    <h3>Daily register · 30 calendar days through {day}</h3>
+    <p>{dailyLines.length} trading days · {period.count} trades · {period.priced} included · Brokerage {money(period.fees)} · {period.priced<period.count?'Partial net':'Net'} {amount(period.after)}</p>
+    <Grid headers={dailyHeaders} lines={dailyLines.map(line=>line.map((v,i)=>i===0?<button style={control} onClick={()=>onDay(v)}>{v}</button>:i===5||i===7?amount(v):i===6?money(v):v))}/>
     <>
       <h3>Capital for all four indices</h3>
       <div style={flex}>{capitalLines.map(([label,v],i)=><div key={label} style={{flex:'1 1 150px',padding:14,borderRadius:10,background:i?'#f1f5f9':'#172554',color:i?'#172554':'white'}}>
@@ -134,7 +142,7 @@ function Daily({day,rows}){
     </>
     {error&&<p role="alert">{error}</p>}
     <p>One lot per recorded buy. Each position exits at T1 if reached, even if it later stops out. Otherwise a stop exits at SL. Other closed positions use the recorded exit. Gross P&L excludes charges and slippage.</p>
-    {missing.length>0&&<div style={flex}>Enter missing units per lot for this report
+    {missing.length>0&&<div style={flex}>Enter missing units per lot for the 30-day register
       {missing.map(k=><label key={k}>{k} <input style={{...control,width:90}} type="number" min="1" max="100000" step="1" value={sizes[k]||''} onChange={e=>setSizes({...sizes,[k]:e.target.value})}/></label>)}
     </div>}
     {partial&&<p role="status">Blank P&L is excluded until an exit and quantity are available.</p>}
@@ -142,6 +150,6 @@ function Daily({day,rows}){
     <h3>Day summary · {day}</h3>
     <Grid headers={metrics} lines={groups.map(line=>line.map((v,i)=>i>=5?amount(v):v))}/>
     <h3>All paper trades</h3>
-    <Grid headers={headers} lines={lines.map(line=>line.map((v,i)=>i===6?amount(v):i>=7&&i<=11?fmt(v):v??'—'))}/>
+    <Grid headers={headers} lines={lines.map(line=>line.map((v,i)=>i===6||i===21?amount(v):i>=7&&i<=11?fmt(v):v??'—'))}/>
   </>;
 }

@@ -1,3 +1,4 @@
+import {resolveUnits} from '../../../lib/paperUnits.mjs';
 import {lotSize} from '../../../lib/stocksPaperPerformance.js';
 import {indices} from '../../../lib/t1Analysis.mjs';
 import {neon} from '@neondatabase/serverless';
@@ -20,7 +21,7 @@ export async function GET(request){
     const sql=neon(process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED);
     const [user]=await sql`SELECT role,branch_scope,is_active,session_version FROM mayavi_users WHERE username=${session.username} LIMIT 1`;
     if(!permitted(session,user))return denied();
-    const days=algo?60:0;
+    const days=algo?60:29;
     const [regular,early]=await Promise.all([
       !algo?[]:sql`SELECT trade_day::text AS day,symbol,side,strike,expiry::text AS expiry,cohort,strategy_version,contract_key,lot_size,
         opened_at,entry,stop,target1,target2,target1_at AS hit,status,coverage_gap AS gap,exit_price
@@ -36,9 +37,7 @@ export async function GET(request){
     });
     const rows=data.filter(r=>r.day===day).sort((a,b)=>b.opened-a.opened);
     if(algo)for(const row of rows)row.model=estimate(row,data);
-    if(!algo)await Promise.all(rows.map(async r=>{
-      if(!r.lot)r.lot=await lotSize(r.symbol,r.expiry,r.key,r.side,r.strike).catch(()=>null);
-    }));
+    if(!algo)await resolveUnits(sql,session.username,data,lotSize);
     if(algo){
       const history=data.filter(r=>indices.includes(r.symbol)).map(
         ({day,symbol,side,setup,opened,entry,stop,t1,hit,status,exit,gap})=>
@@ -46,7 +45,7 @@ export async function GET(request){
       );
       return reply({rows,history});
     }
-    return reply({rows});
+    return reply({rows,register:data});
   }catch{
     return reply({error:'Paper records unavailable. Try refreshing.'},503);
   }
