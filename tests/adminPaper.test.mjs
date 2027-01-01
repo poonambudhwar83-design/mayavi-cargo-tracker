@@ -46,3 +46,16 @@ assert.equal(totals([first,stopped,pending]).net,125);
 assert.equal(totals([first,stopped,pending]).priced,2);
 assert.equal(totals([pending]).net,null);
 assert.equal(indices.join(','),'NIFTY,BANKNIFTY,MIDCPNIFTY,SENSEX');
+
+import {capital} from '../lib/t1Analysis.mjs';
+const buy={entry:100,opened:10,exit:95,lastAt:20,lots:1,qty:10};
+assert.equal(capital([buy,{...buy,opened:30,lastAt:40}]).required,1050);
+assert.equal(capital([buy,{...buy,opened:15,lastAt:40}]).required,2000);
+assert.equal(capital([buy,{...buy,opened:20,lastAt:40}]).required,2000);
+assert.equal(capital([{...buy,exit:110,hitAt:12},{...buy,opened:15}]).required,1000);
+assert.equal(capital([{...buy,qty:null}]).required,null);
+assert.equal(capital([{...buy,exit:null},{...buy,opened:30}]).required,2000);
+const multi={...buy,lots:2,qty:20,fills:[{price:100,at:10},{price:90,at:19}]};
+assert.equal(capital([multi]).required,1900);
+assert.equal(capital([multi]).gross,1900);
+assert.equal(capital([multi]).peak,1900);
