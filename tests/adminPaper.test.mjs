@@ -27,3 +27,22 @@ assert.equal(estimate(open,[...prior.slice(1),win,{...prior[0],side:'PE'}]).sign
 assert.equal(estimate(open,prior).signal,'Paper watch');
 assert.equal(estimate(open,prior.map(r=>({...r,points:-1}))).signal,'Wait');
 assert.equal(estimate(open,[...prior,...prior,...prior]).n,20);
+
+import {settlement,totals,indices} from '../lib/t1Analysis.mjs';
+const sample={entry:100,t1:110,stop:95,lots:1,lot:25,status:'SL',exit:94};
+const first=settlement({...sample,hit:true});
+const stopped=settlement(sample);
+assert.equal(first.pnl,250);
+assert.equal(first.result,'T1');
+assert.equal(stopped.pnl,-125);
+assert.equal(settlement({...sample,status:'T2',hit:true,exit:130}).pnl,250);
+assert.equal(settlement({...sample,entry:301/3,lots:3,hit:true}).pnl,725);
+assert.equal(settlement({...sample,lot:null}).pnl,null);
+assert.equal(settlement({...sample,lot:null},30).pnl,-150);
+const pending=settlement({...sample,status:'OPEN',exit:null});
+assert.equal(pending.pnl,null);
+assert.equal(settlement({...sample,status:'OPEN',exit:null,hit:true}).pnl,250);
+assert.equal(totals([first,stopped,pending]).net,125);
+assert.equal(totals([first,stopped,pending]).priced,2);
+assert.equal(totals([pending]).net,null);
+assert.equal(indices.join(','),'NIFTY,BANKNIFTY,MIDCPNIFTY,SENSEX');

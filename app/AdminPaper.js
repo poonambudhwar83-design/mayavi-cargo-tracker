@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {summary} from '../lib/adminPaper.mjs';
+import {indices,settlement,totals} from '../lib/t1Analysis.mjs';
 
 const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 const fmt=n=>n==null?'—':n.toFixed(2);
@@ -36,34 +36,90 @@ export default function AdminPaper({algo=false}){
   const current=result?.url===url?result:null;
   const all=current?.rows||[];
   const rows=all.filter(r=>!symbol||r.symbol===symbol);
-  const s=summary(rows);
-  const groups=[...new Set(rows.map(r=>r.setup))];
-  const cards=algo?[['Setups',s.count],...['Paper watch','Wait','Insufficient history'].map(k=>[k,rows.filter(r=>r.model.signal===k).length])]
-    :[['Trades',s.count],['Open',s.open],['T1 hits',s.hits],['T2 hits',s.t2],['Verified exits',s.n],['Win rate',pct(s.rate)],['Gross points',fmt(s.total)]];
+  const cards=[['Setups',rows.length],...['Paper watch','Wait','Insufficient history'].map(k=>[k,rows.filter(r=>r.model.signal===k).length])];
   return <section style={{background:'white',color:'#172554',margin:12,padding:16,borderRadius:12,minWidth:0}}>
-    <h2>{algo?'Algorithm AI Trading':'Daily Paper Trading Analysis'}</h2>
-    <p>Paper only · Main Admin · Regular and early entries · No orders are sent.</p>
+    <h2>{algo?'Algorithm AI Trading':'Analysis · Daily Paper Trading'}</h2>
+    <p>Paper only · Main Admin · {algo?'Regular and early entries':'All four Paper Trading tabs'} · No orders are sent.</p>
     <div style={flex}>
       <label>Session (IST) <input style={control} type="date" min="2000-01-01" max={today()} value={day} onChange={e=>{setDay(e.target.value);setSymbol('')}}/></label>
-      <label>Index <select style={control} value={symbol} onChange={e=>setSymbol(e.target.value)}>
+      {algo&&<label>Index <select style={control} value={symbol} onChange={e=>setSymbol(e.target.value)}>
         <option value="">All indices</option>{[...new Set(all.map(r=>r.symbol))].map(k=><option key={k}>{k}</option>)}
-      </select></label>
+      </select></label>}
       <button style={{...control,background:'#1d4ed8',color:'white'}} onClick={()=>{setResult(null);setSymbol('');reload(v=>v+1)}}>Refresh</button>
     </div>
     {algo&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
     <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!rows.length?'No paper trades recorded for this selection.':'')}</p>
-    {rows.length>0&&<>
+    {!algo&&all.length>0&&<Daily key={day} day={day} rows={all}/>}
+    {algo&&rows.length>0&&<>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
         {cards.map(([k,v])=><div key={k} style={{padding:14,background:'#eff6ff',borderRadius:10}}>{k}<strong style={{display:'block',fontSize:22}}>{v}</strong></div>)}
       </div>
       <p>Gross points are exit minus entry per unit before costs. Wins require positive points. Only verified exits without coverage gaps count toward performance. T1 hits include open trades.</p>
-      {!algo&&<><h3>By strategy</h3><Grid headers={['Setup','Trades','T1','T2','Verified','Wins','Win rate','Avg points','Gross points']}
-        lines={groups.map(k=>{const g=summary(rows.filter(r=>r.setup===k));return [k,g.count,g.hits,g.t2,g.n,g.wins,pct(g.rate),fmt(g.mean),fmt(g.total)]})}/></>}
-      <h3>{algo?'Model assessment by entry':'Session trades'}</h3>
+
+      <h3>Model assessment by entry</h3>
       <Grid headers={['IST','Contract','Setup',...(algo?['Assessment','Matches','Prior wins %','Prior avg pts']:[]),'Entry','Stop','T1','T2','Outcome','Exit','Points']}
         lines={rows.map(r=>[new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'}),[r.symbol,r.strike,r.side,r.expiry].join(' '),r.setup,
           ...(algo?[<strong>{r.model.signal}</strong>,r.model.n,pct(r.model.rate),fmt(r.model.mean)]:[]),
           fmt(r.entry),fmt(r.stop),fmt(r.t1)+(r.hit?' ✓':''),fmt(r.t2),r.status+(r.gap?' · gap':''),fmt(r.exit),fmt(r.points)])}/>
     </>}
   </section>;
+}
+
+const money=n=>n==null?'—':n.toLocaleString('en-IN',{style:'currency',currency:'INR'});
+const amount=n=><strong style={{color:n>0?'#047857':n<0?'#b91c1c':'#475569'}}>{money(n)}</strong>;
+const bucket=r=>r.symbol+' '+r.expiry;
+const sessionTime=r=>new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'});
+function Daily({day,rows}){
+  const [sizes,setSizes]=useState({});
+  const [error,setError]=useState('');
+  const missing=[...new Set(rows.filter(r=>!r.lot).map(bucket))];
+  const trades=rows.map(r=>settlement(r,sizes[bucket(r)]));
+  const total=totals(trades);
+  const partial=total.priced<total.count;
+  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','P&L ₹'];
+  const groups=[...indices,'Day total'].map(k=>{
+    const t=k==='Day total'?total:totals(trades.filter(r=>r.symbol===k));
+    return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net];
+  });
+  const headers=['#','Time IST','Index','Strike','Side','Result','P&L ₹','Avg buy','SL','T1','Exit','Points','Lots','Units/lot','Qty','Expiry','Strategy','Data','Buys (IST)','Exit time IST','Original status'];
+  const lines=trades.map((r,i)=>[i+1,sessionTime(r),r.symbol,Number(r.strike),r.side,r.result,r.pnl,
+    r.entry,r.stop,r.t1,r.exit,r.points,r.lots,r.qty?r.qty/r.lots:null,r.qty,r.expiry,r.setup,
+    [r.gap?'Quote gap':'',!r.lot?(r.qty?'Manual size':'Size missing'):''].filter(Boolean).join(' · ')||'Recorded',
+    (r.fills||[{at:r.opened,price:r.entry}]).map(b=>fmt(Number(b.price))+' @ '+sessionTime({opened:b.at})).join(' + '),
+    r.exit==null?'—':sessionTime({opened:r.hitAt||r.lastAt}),
+    r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status]);
+  async function download(){
+    try{
+      const x=await import('@e965/xlsx');
+      const book=x.utils.book_new();
+      for(const [title,values] of [['Day summary',[[day,partial?'Partial':'Complete'],metrics,...groups,
+        ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Before costs.'],
+        ['Blank P&L excluded. Quote gaps can affect accuracy.']]],['Trades',[headers,...lines]]]){
+        const sheet=x.utils.aoa_to_sheet(values);
+        sheet['!cols']=values[1].map((_,i)=>({wch:i===18?65:i===16?36:18}));
+        if(title==='Trades')sheet['!autofilter']={ref:sheet['!ref']};
+        x.utils.book_append_sheet(book,sheet,title);
+      }
+      x.writeFile(book,'Analysis-'+day+'.xlsx');
+      setError('');
+    }catch{setError('Excel download failed. Please retry.')}
+  }
+  return <>
+    <div style={flex}>
+      {[[partial?'Day P&L · partial':'Day P&L',amount(total.net)],['Profit',amount(total.profit)],['Loss',amount(total.loss)],['Included',total.priced+' / '+total.count]].map(([title,value])=>
+        <div key={title} style={{flex:'1 1 150px',background:'#eff6ff',padding:14,borderRadius:10}}>{title}<div style={{fontSize:21,fontWeight:700}}>{value}</div></div>)}
+      <button style={control} onClick={download}>Download Excel</button>
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    <p>One lot per recorded buy. Each position exits at T1 if reached, even if it later stops out. Otherwise a stop exits at SL. Other closed positions use the recorded exit. Gross P&L excludes charges and slippage.</p>
+    {missing.length>0&&<div style={flex}>Enter missing units per lot for this report
+      {missing.map(k=><label key={k}>{k} <input style={{...control,width:90}} type="number" min="1" max="100000" step="1" value={sizes[k]||''} onChange={e=>setSizes({...sizes,[k]:e.target.value})}/></label>)}
+    </div>}
+    {partial&&<p role="status">Blank P&L is excluded until an exit and quantity are available.</p>}
+    {trades.some(r=>r.gap)&&<p style={{color:'#92400e'}}>Quote gaps may hide earlier hits. Flagged results use recorded observations only.</p>}
+    <h3>Day summary · {day}</h3>
+    <Grid headers={metrics} lines={groups.map(line=>line.map((v,i)=>i>=5?amount(v):v))}/>
+    <h3>All paper trades</h3>
+    <Grid headers={headers} lines={lines.map(line=>line.map((v,i)=>i===6?amount(v):i>=7&&i<=11?fmt(v):v??'—'))}/>
+  </>;
 }
