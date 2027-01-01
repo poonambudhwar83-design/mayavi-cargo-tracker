@@ -101,3 +101,21 @@ assert.equal(decision({...signal,status:'SL'},now).action,'EXIT');
 assert.equal(decision({...signal,status:'SL'},now+100000).action,'CLOSED');
 assert.equal(decision(signal,now+325*60000).action,'EXIT');
 assert.equal(decision(signal,now+330*60000).action,'WAIT');
+
+import {postStopQuote,stopReviews} from '../lib/afterStop.mjs';
+const stoppedRow={...record,status:'SL',contract:'abc',contract_key:'abc',last_ms:now-10000};
+const later={key:'abc',quoteTime:now,bid:105,ask:106};
+assert.equal(postStopQuote(stoppedRow,later,now).hit,now);
+assert.equal(postStopQuote(stoppedRow,{...later,bid:104},now).hit,null);
+for(const patch of [{quoteTime:now-10000},{quoteTime:now+86400000},{key:'other'},{ask:90}]){
+  assert.equal(postStopQuote(stoppedRow,{...later,...patch},now),null);
+}
+assert.equal(postStopQuote({...stoppedRow,hit_ms:now-30000},later,now),null);
+const laterRow={...stoppedRow,id:2,last_ms:now,status:'T2',bid:106};
+const reviews=await stopReviews(async()=>[],[stoppedRow,laterRow]);
+assert.equal(reviews.get('1').at,now);
+const after=statement([stopped,{...stopped,afterStop:reviews.get('1')},first]);
+assert.equal(after.recovered,1);
+assert.equal(after.sl,2);
+assert.equal(after.unknown,1);
+assert.equal(after.after,-90);

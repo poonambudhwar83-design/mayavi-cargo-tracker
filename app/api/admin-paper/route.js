@@ -1,3 +1,4 @@
+import {stopReviews} from '../../../lib/afterStop.mjs';
 import {prepareSignals} from '../../../lib/tradeSignals.mjs';
 import {resolveUnits} from '../../../lib/paperUnits.mjs';
 import {lotSize} from '../../../lib/stocksPaperPerformance.js';
@@ -39,9 +40,10 @@ export async function GET(request){
         FROM mayavi_early_buy WHERE username=${session.username}
         AND trade_day BETWEEN ${day}::date - ${days}::integer AND ${day}::date`
     ]);
+    const reviews=algo?null:await stopReviews(sql,early);
     const data=[...regular,...early].filter(r=>algo||indices.includes(r.symbol)).map(r=>{
       const row=normalize(r,today,now.slice(11,16)>='15:30');
-      return {...row,fills:algo?undefined:r.plan?.fills,hitAt:r.hit?Number(r.hit):null,lastAt:Number(r.last_ms),key:r.contract_key,lot:Number(r.lot_size)||null,lots:r.plan?.fills?.length||1};
+      return {...row,afterStop:reviews?.get(String(r.id)),fills:algo?undefined:r.plan?.fills,hitAt:r.hit?Number(r.hit):null,lastAt:Number(r.last_ms),key:r.contract_key,lot:Number(r.lot_size)||null,lots:r.plan?.fills?.length||1};
     });
     const rows=data.filter(r=>r.day===day).sort((a,b)=>b.opened-a.opened);
     if(algo)for(const row of rows)row.model=estimate(row,data);

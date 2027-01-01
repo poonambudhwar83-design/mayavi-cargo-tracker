@@ -77,14 +77,15 @@ const money=n=>n==null?'—':n.toLocaleString('en-IN',{style:'currency',currency
 const amount=n=><strong style={{color:n>0?'#047857':n<0?'#b91c1c':'#475569'}}>{money(n)}</strong>;
 const bucket=r=>r.symbol+' '+r.expiry;
 const sessionTime=r=>new Date(r.opened).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'});
+const recovery=t=>t.sl?t.recovered+' / '+t.sl+' ('+(100*t.recovered/t.sl).toFixed(1)+'%)':'—';
 function Daily({day,onDay,register}){
   const [sizes,setSizes]=useState({});
   const [error,setError]=useState('');
   const missing=[...new Set(register.filter(r=>!r.lot).map(bucket))];
   const history=register.map(r=>settlement(r,sizes[bucket(r)]));
   const trades=history.filter(r=>r.day===day).sort((a,b)=>b.opened-a.opened);
-  const dailyHeaders=['Date IST','Trades','T1','SL','Included','Gross ₹','Brokerage ₹','Net ₹','Result','Data'];
-  const dailyLines=dailyBook(history).map(t=>[t.day,t.count,t.t1,t.sl,t.priced,t.net,t.fees,t.after,t.result,t.gap?'Quote gap':'']);
+  const dailyHeaders=['Date IST','Trades','T1','SL','Included','Gross ₹','Brokerage ₹','Net ₹','Result','Data','T1 after SL','No later data'];
+  const dailyLines=dailyBook(history).map(t=>[t.day,t.count,t.t1,t.sl,t.priced,t.net,t.fees,t.after,t.result,t.gap?'Quote gap':'',recovery(t),t.unknown]);
   const period=statement(history);
   const total=statement(trades);
   const partial=total.priced<total.count;
@@ -95,25 +96,29 @@ function Daily({day,onDay,register}){
     ['Total buys ₹',funds.unknown?null:funds.gross],
     ['Capital needed at (IST)',!funds.unknown&&funds.peakAt?sessionTime({opened:funds.peakAt}):'—']
   ];
-  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','Gross ₹','Brokerage ₹','Net ₹'];
+  const metrics=['Index','Trades','T1','SL','Included','Profit ₹','Loss ₹','Gross ₹','Brokerage ₹','Net ₹','T1 after SL','No later data'];
   const groups=[...indices,'Day total'].map(k=>{
     const t=k==='Day total'?total:statement(trades.filter(r=>r.symbol===k));
-    return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net,t.fees,t.after];
+    return [k,t.count,t.t1,t.sl,t.priced,t.profit,t.loss,t.net,t.fees,t.after,recovery(t),t.unknown];
   });
-  const headers=['#','Time IST','Index','Strike','Side','Result','Net ₹','Avg buy','SL','T1','Exit','Points','Lots','Units/lot','Qty','Expiry','Strategy','Data','Buys (IST)','Exit time IST','Original status','Gross ₹','Brokerage ₹'];
+  const headers=['#','Time IST','Index','Strike','Side','Result','Net ₹','Avg buy','SL','T1','Exit','Points','Lots','Units/lot','Qty','Expiry','Strategy','Data','Buys (IST)','Exit time IST','Original status','Gross ₹','Brokerage ₹','T1 after SL','Observed T1 time IST','Last check IST'];
   const lines=trades.map((r,i)=>[i+1,sessionTime(r),r.symbol,Number(r.strike),r.side,r.result,r.pnl==null?null:(Math.round(r.pnl*100)-brokerage*100)/100,
     r.entry,r.stop,r.t1,r.exit,r.points,r.lots,r.qty?r.qty/r.lots:null,r.qty,r.expiry,r.setup,
     [r.gap?'Quote gap':'',!r.lot?(r.qty?'Manual size':'Size missing'):''].filter(Boolean).join(' · ')||'Recorded',
     (r.fills||[{at:r.opened,price:r.entry}]).map(b=>fmt(Number(b.price))+' @ '+sessionTime({opened:b.at})).join(' + '),
     r.exit==null?'—':sessionTime({opened:r.hitAt||r.lastAt}),
-    r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status,r.pnl,r.pnl==null?null:brokerage]);
+    r.status==='T2'?'Both targets hit':r.status==='SL'?(r.hit?'T1 then SL':'SL before T1'):r.status,r.pnl,r.pnl==null?null:brokerage,
+    r.result!=='SL'?'—':r.afterStop?.at?'T1 reached':r.afterStop?.last?(r.afterStop.gap?'Not observed · gaps':'Not observed'):'Unknown',
+    r.afterStop?.at?sessionTime({opened:r.afterStop.at}):'—',
+    r.afterStop?.last?sessionTime({opened:r.afterStop.last}):'—']);
   async function download(){
     try{
       const x=await import('@e965/xlsx');
       const book=x.utils.book_new();
       for(const [title,values] of [['Day summary',[[day,partial?'Partial':'Complete'],metrics,...groups,...capitalLines,
         ['Paper only. One lot per fill. First T1 or SL at level, otherwise recorded exit. Net includes ₹30 per priced position.'],
-        ['Blank P&L excluded. Quote gaps can affect accuracy.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
+        ['Blank P&L excluded. Quote gaps can affect accuracy.'],
+        ['T1 after SL counts later observed bids / all SL exits. No later data means unknown. Original losses remain.']]],['Trades',[headers,...lines]],['Daily register',[dailyHeaders,...dailyLines]]]){
         const sheet=x.utils.aoa_to_sheet(values);
         sheet['!cols']=(values[1]||values[0]).map((_,i)=>({wch:i===18?65:i===16?36:18}));
         if(title!=='Day summary')sheet['!autofilter']={ref:sheet['!ref']};
@@ -130,6 +135,11 @@ function Daily({day,onDay,register}){
       <button style={control} onClick={download}>Download Excel</button>
     </div>
     <p>Estimated brokerage ₹{brokerage} per priced position, once across all its buys. Net excludes taxes and slippage.</p>
+    {total.sl>0&&<section style={{...control,background:'#f0f9ff',marginTop:12}}>
+      <strong style={{fontSize:18}}>T1 after SL · {recovery(total)}</strong>
+      <p>{total.recovered} reached T1 later · {total.sl-total.unknown-total.recovered} not observed reaching T1 · {total.unknown} without later data</p>
+      <small>Confirmed later bids at or above T1 on the same contract before market close, divided by all SL exits. Sampled quotes can miss touches. The original SL loss and brokerage stay unchanged.</small>
+    </section>}
     <h3>Daily register · 30 calendar days through {day}</h3>
     <p>{dailyLines.length} trading days · {period.count} trades · {period.priced} included · Brokerage {money(period.fees)} · {period.priced<period.count?'Partial net':'Net'} {amount(period.after)}</p>
     <Grid headers={dailyHeaders} lines={dailyLines.map(line=>line.map((v,i)=>i===0?<button style={control} onClick={()=>onDay(v)}>{v}</button>:i===5||i===7?amount(v):i===6?money(v):v))}/>
@@ -151,7 +161,12 @@ function Daily({day,onDay,register}){
     {partial&&<p role="status">Blank P&L is excluded until an exit and quantity are available.</p>}
     {trades.some(r=>r.gap)&&<p style={{color:'#92400e'}}>Quote gaps may hide earlier hits. Flagged results use recorded observations only.</p>}
     <h3>Day summary · {day}</h3>
-    <Grid headers={metrics} lines={groups.map(line=>line.map((v,i)=>i>=5?amount(v):v))}/>
+    <Grid headers={metrics} lines={groups.map(line=>line.map((v,i)=>i>=5&&i<=9?amount(v):v))}/>
+    {total.sl>0&&<>
+      <h3>After the stop · {day}</h3>
+      <Grid headers={['Contract','SL time IST','SL','T1','Later result','T1 seen IST','Last check IST']}
+        lines={trades.flatMap((r,i)=>r.result==='SL'?[[[r.symbol,r.strike,r.side,r.expiry].join(' '),lines[i][19],money(r.stop),money(r.t1),...lines[i].slice(23)]]:[])}/>
+    </>}
     <h3>All paper trades</h3>
     <Grid headers={headers} lines={lines.map(line=>line.map((v,i)=>i===6||i===21?amount(v):i>=7&&i<=11?fmt(v):v??'—'))}/>
   </>;
