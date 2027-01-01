@@ -1,0 +1,27 @@
+.lab{margin:20px 0;color:#142e50;font-size:14px;line-height:1.5;min-width:0}
+.lab header,.line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.lab header{padding:20px 22px;background:linear-gradient(112deg,#10294b,#124b72);color:white;border-radius:14px}
+.lab header small{color:#94e6db;letter-spacing:1.8px;font-weight:700}
+.lab header h2{font-size:clamp(21px,3vw,28px);margin:2px 0;color:white}
+.lab form,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:18px 0;align-items:end}
+.lab label{display:grid;gap:5px;font-size:13px;font-weight:600}
+.lab input,.lab select,.lab button{border:1px solid #bccbdf;border-radius:8px;background:white;color:#173a6e;min-width:0;box-sizing:border-box;font-size:14px;padding:10px;height:42px}
+.lab button{cursor:pointer;font-weight:650}
+.lab form button{background:#1154b7;border-color:#1154b7;color:white}
+.stats div{background:#eff5fc;padding:14px;border-radius:10px;font-size:13px}
+.stats div:first-child{background:#ddf5ef;color:#075649}
+.stats strong{display:block;font-size:21px;overflow-wrap:anywhere}
+.lab h3{margin:12px 0 4px;font-size:18px}
+.lab p{margin:6px 0 12px;color:#485e79}
+.lab .alert{background:#fff6df;color:#865419;padding:10px;border-left:3px solid #ce8609}
+.plot,.scroll{overflow-x:auto;border:1px solid #d7e1ee;border-radius:12px;margin:12px 0}
+.plot{padding:12px}
+.plot svg{width:100%;min-width:460px;max-height:310px;display:block;font-size:12px;fill:#526984}
+.scroll table{font-size:14px;border-collapse:collapse;width:100%;white-space:nowrap}
+.scroll th,.scroll td{text-align:right;padding:10px 12px;border-bottom:1px solid #e3eaf4}
+.scroll th:first-child,.scroll td:first-child{text-align:left}
+.scroll th{background:#f1f5fa;color:#415772}
+.scroll tbody tr{cursor:pointer}
+.scroll tbody tr:hover,.scroll tr[aria-selected=true]{background:#e5f0ff}
+.scroll button{padding:0;color:#11499c;border:none;background:transparent;height:auto}
+.lab summary{font-weight:650;cursor:pointer}

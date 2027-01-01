@@ -1,4 +1,5 @@
 'use client';
+import MonteCarlo from './MonteCarlo.js';
 import {useEffect,useState} from 'react';
 import {indices,settlement,totals,capital,modelCards} from '../lib/t1Analysis.mjs';
 
@@ -16,6 +17,7 @@ function Grid({headers,lines}){
 }
 
 export default function AdminPaper({algo=false}){
+  const [signals,setSignals]=useState(false);
   const [day,setDay]=useState(today),[symbol,setSymbol]=useState(''),[version,reload]=useState(0);
   const [result,setResult]=useState(null);
   const url='/api/admin-paper?view='+(algo?'algo':'daily')+'&day='+day;
@@ -37,20 +39,23 @@ export default function AdminPaper({algo=false}){
   const all=(current?.rows||[]).filter(r=>!algo||r.model);
   const rows=all.filter(r=>!symbol||r.symbol===symbol);
   const cards=modelCards(algo,rows);
+  const research=algo&&!signals;
   return <section style={{background:'white',color:'#172554',margin:12,padding:16,borderRadius:12,minWidth:0}}>
     <h2>{algo?'Algorithm AI Trading':'Analysis · Daily Paper Trading'}</h2>
     <p>Paper only · Main Admin · {algo?'Regular and early entries':'All four Paper Trading tabs'} · No orders are sent.</p>
     <div style={flex}>
       <label>Session (IST) <input style={control} type="date" min="2000-01-01" max={today()} value={day} onChange={e=>{setDay(e.target.value);setSymbol('')}}/></label>
+      {algo&&<button style={control} onClick={()=>setSignals(v=>!v)}>{signals?'Monte Carlo dashboard':'AI signals by entry'}</button>}
       {algo&&<label>Index <select style={control} value={symbol} onChange={e=>setSymbol(e.target.value)}>
-        <option value="">All indices</option>{[...new Set(all.map(r=>r.symbol))].map(k=><option key={k}>{k}</option>)}
+        <option value="">All indices</option>{[...new Set([...(current?.history||[]),...all].map(r=>r.symbol))].map(k=><option key={k}>{k}</option>)}
       </select></label>}
       <button style={{...control,background:'#1d4ed8',color:'white'}} onClick={()=>{setResult(null);setSymbol('');reload(v=>v+1)}}>Refresh</button>
     </div>
-    {algo&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
-    <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!rows.length?'No paper trades recorded for this selection.':'')}</p>
+    {research&&current?.history&&<MonteCarlo key={day+symbol} day={day} symbol={symbol} history={current.history}/>}
+    {algo&&signals&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
+    <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!research&&!rows.length?'No paper trades recorded for this selection.':'')}</p>
     {!algo&&all.length>0&&<Daily key={day} day={day} rows={all}/>}
-    {algo&&rows.length>0&&<>
+    {algo&&signals&&rows.length>0&&<>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
         {cards.map(([k,v])=><div key={k} style={{padding:14,background:'#eff6ff',borderRadius:10}}>{k}<strong style={{display:'block',fontSize:22}}>{v}</strong></div>)}
       </div>

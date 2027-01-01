@@ -39,6 +39,13 @@ export async function GET(request){
     if(!algo)await Promise.all(rows.map(async r=>{
       if(!r.lot)r.lot=await lotSize(r.symbol,r.expiry,r.key,r.side,r.strike).catch(()=>null);
     }));
+    if(algo){
+      const history=data.filter(r=>indices.includes(r.symbol)).map(
+        ({day,symbol,side,setup,opened,entry,stop,t1,hit,status,exit,gap})=>
+          ({day,symbol,side,setup,opened,entry,stop,t1,hit,status,exit,gap})
+      );
+      return reply({rows,history});
+    }
     return reply({rows});
   }catch{
     return reply({error:'Paper records unavailable. Try refreshing.'},503);
