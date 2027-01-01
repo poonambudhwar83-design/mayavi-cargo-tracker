@@ -1,3 +1,4 @@
+import {prepareSignals} from '../../../lib/tradeSignals.mjs';
 import {resolveUnits} from '../../../lib/paperUnits.mjs';
 import {lotSize} from '../../../lib/stocksPaperPerformance.js';
 import {indices} from '../../../lib/t1Analysis.mjs';
@@ -21,6 +22,13 @@ export async function GET(request){
     const sql=neon(process.env.DATABASE_URL||process.env.POSTGRES_URL||process.env.NEON_DATABASE_URL||process.env.DATABASE_URL_UNPOOLED);
     const [user]=await sql`SELECT role,branch_scope,is_active,session_version FROM mayavi_users WHERE username=${session.username} LIMIT 1`;
     if(!permitted(session,user))return denied();
+    if(q.get('view')==='signals'){
+      if(day!==today)return reply({error:'Choose today for paper signals.'},400);
+      const records=await sql`SELECT id,trade_day::text AS day,symbol,plan,last_ms,hit_ms AS hit,status,gap,bid
+        FROM mayavi_early_buy WHERE username=${session.username}
+        AND trade_day BETWEEN ${day}::date - 60 AND ${day}::date`;
+      return reply({signals:prepareSignals(records,today),asOf:Date.now()});
+    }
     const days=algo?60:29;
     const [regular,early]=await Promise.all([
       !algo?[]:sql`SELECT trade_day::text AS day,symbol,side,strike,expiry::text AS expiry,cohort,strategy_version,contract_key,lot_size,

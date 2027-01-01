@@ -85,3 +85,19 @@ await resolveUnits(async (q,...args)=>{
 },'admin',contracts,async (s,e,k)=>k==='fresh'?25:null);
 assert.deepEqual(contracts.map(r=>r.lot),[15,25,25,null]);
 assert.equal(savedUnits.length,1);
+
+import {prepareSignals,decision} from '../lib/tradeSignals.mjs';
+const now=Date.parse('2026-03-02T10:00:00+05:30');
+const record={id:1,day:'2026-03-02',symbol:'NIFTY',plan:{side:'CE',entry:100,stop:95,t1:105,t2:110,opened:now-20000,quote:now-21000},status:'OPEN',last_ms:now-20000};
+const past=Array.from({length:10},(_,i)=>({...record,id:i+2,day:'2026-02-27',status:'SL',hit:now-86400000,bid:95}));
+const [signal]=prepareSignals([...past,record],record.day);
+assert.equal(decision(signal,now).action,'ENTRY');
+assert.equal(decision(prepareSignals([record],record.day)[0],now).action,'WAIT');
+assert.equal(decision({...signal,gap:true},now).action,'WAIT');
+assert.equal(decision(signal,now+100000).action,'WAIT');
+assert.equal(decision({...signal,bid:101,lastAt:now+99000},now+100000).action,'HOLD');
+assert.equal(decision({...signal,hit:true,hitAt:now,status:'SL'},now).reason,'T1 reached');
+assert.equal(decision({...signal,status:'SL'},now).action,'EXIT');
+assert.equal(decision({...signal,status:'SL'},now+100000).action,'CLOSED');
+assert.equal(decision(signal,now+325*60000).action,'EXIT');
+assert.equal(decision(signal,now+330*60000).action,'WAIT');

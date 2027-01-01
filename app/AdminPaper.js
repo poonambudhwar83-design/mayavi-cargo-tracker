@@ -1,4 +1,5 @@
 'use client';
+import TradeSignals from './TradeSignals.js';
 import MonteCarlo from './MonteCarlo.js';
 import {useEffect,useState} from 'react';
 import {indices,settlement,statement,dailyBook,brokerage,capital,modelCards} from '../lib/t1Analysis.mjs';
@@ -51,6 +52,8 @@ export default function AdminPaper({algo=false}){
       </select></label>}
       <button style={{...control,background:'#1d4ed8',color:'white'}} onClick={()=>{setResult(null);setSymbol('');reload(v=>v+1)}}>Refresh</button>
     </div>
+    {algo&&day===today()&&<TradeSignals key={day+':'+version} day={day} symbol={symbol}/>}
+    {algo&&day!==today()&&<p>Historical review only. Select today for paper entries and exits.</p>}
     {research&&current?.history&&<MonteCarlo key={day+symbol} day={day} symbol={symbol} history={current.history}/>}
     {algo&&signals&&<p>For each entry, the model finds up to 20 similar trades from the previous 60 calendar days with the same index, setup and side. It compares stop and target distances as a percentage of entry. Paper watch requires at least 10 verified exits, a 60% win rate and positive average points. Historical results do not predict future returns.</p>}
     <p role="status">{!day?'Choose a session.':!current?'Loading paper trades…':current.error||(!research&&!rows.length?'No paper trades recorded for this selection.':'')}</p>
