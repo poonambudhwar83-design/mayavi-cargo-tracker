@@ -61,3 +61,20 @@ test('three distinct equal buys count as one with original targets',()=>{
  assert.equal(averagedPlan({...r,status:'SL'},next(98,1000)),null);
  assert.equal(summarize([{plan:three,status:'T2',hit_ms:now+3000}]).total,1);
 });
+test('momentum alone and simultaneous signals produce just one matching plan',()=>{
+ for(const symbol of indices)for(const side of ['CE','PE']){
+  const snapshot={...d,symbol,earlyWatch:{side,strike:25000},weighted:{availablePoints:100,scores:{ce:15,pe:18}}};
+  const trades=entries(snapshot,now);
+  assert.equal(trades.length,1);
+  const [p]=trades;
+  assert.equal(p.side,side);
+  assert.equal(p.trigger,'Early Momentum');
+  assert.deepEqual([p.entry,p.t1,p.t2,p.stop],[100,112,118,88]);
+  const both=entries({...snapshot,weighted:d.weighted},now).filter(x=>x.side===side);
+  assert.equal(both.length,1);
+  assert.equal(both[0].trigger,'Both');
+  assert.equal(both[0].t1,106);
+  assert.deepEqual(entries({...snapshot,earlyWatch:{side,strike:1}},now),[]);
+  assert.equal(entries(snapshot,now+121000),null);
+ }
+});

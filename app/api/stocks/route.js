@@ -406,7 +406,7 @@ if(q.has('earlyReport')){
  await sql`CREATE TABLE IF NOT EXISTS mayavi_stocks_auto_enrollment (username text PRIMARY KEY, enrolled_at timestamptz NOT NULL DEFAULT now())`;
  await sql`INSERT INTO mayavi_stocks_auto_enrollment(username) VALUES(${user}) ON CONFLICT DO NOTHING`;
  const closed=now>=Date.parse(today+'T15:30:00+05:30');
- return json({ok:true,...await earlyReport(sql,user,date,today,closed)});
+ return json({ok:true,...await earlyReport(sql,user,date,today,closed,q.get('symbol')||null)});
 }
 if(q.has('researchBacktest')||q.has('researchExpiryYear')){
  if(cron||regularCron)return json({ok:false,error:'Forbidden'},403);
@@ -819,7 +819,7 @@ let earlySync=null;
 if(!stocksOnly&&!cron&&inHours&&earlyIndices.includes(symbol)){
  const stamp=Date.now();
  try{
-   earlySync=await scanEarly(sql,paperUser,{symbol,dataCheck,quoteFeed,expiry,expectedWatch,atmQuote,
+   earlySync=await scanEarly(sql,paperUser,{symbol,earlyWatch,dataCheck,quoteFeed,expiry,expectedWatch,atmQuote,
      scoreCandleClosedAt,weighted,conditionalPlan,signal,candleFresh,inHours,
      asOf:new Date(stamp).toISOString(),metrics:{atr}},
      new Map([atm.ce,atm.pe,watch,paperLeg].filter(x=>x?.key).map(x=>[x.key,x])),stamp);

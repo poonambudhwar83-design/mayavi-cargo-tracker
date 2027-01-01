@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {indices,sessionDay,summarize} from '../lib/earlyBuy.mjs';
+import {sessionDay,summarize} from '../lib/earlyBuy.mjs';
 
 const money=n=>n==null?'—':'₹'+Number(n).toFixed(2);
 const time=n=>n?new Date(Number(n)).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'}):'—';
@@ -19,7 +19,7 @@ function Trade({r}){
      <strong>BUY {r.symbol} {p.strike} {p.side}</strong>
      <b style={{color:unknown?'#854d0e':r.hit_ms?'#166534':r.status==='SL'?'#b91c1c':'#1e40af'}}>{status}</b>
    </div>
-   <p style={{fontSize:13}}>Expiry {p.expiry} · Score {p.score}/100 · {p.source}</p>
+   <p style={{fontSize:13}}>Expiry {p.expiry} · {p.trigger||'Early Entry'} · Score {p.score==null?'—':p.score+'/100'} · {p.source}</p>
    {p.fills&&<p>{p.fills.length} equal paper lots · {p.fills.map(f=>money(f.price)+' at '+time(f.at)).join(' + ')}</p>}
    <div style={grid}>
     {[[ p.fills?'Avg entry':'Entry ask',p.entry,p.fills?null:p.opened],['Stop',p.stop,r.status==='SL'&&r.last_ms],
@@ -66,7 +66,7 @@ export default function EarlyPaper({symbol,children}){
        <button style={control} onClick={()=>setRefresh(x=>x+1)}>Refresh</button>
      </div>
    </div>
-   <p><strong>Automatic · Early Entry · BUY CE / PE</strong> · Paper only · IST</p>
+   <p><strong>Automatic · Early Entry & Momentum · BUY CE / PE</strong> · Paper only · IST</p>
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error} {data&&'Showing last saved report.'}</p>}
    {!data&&!error&&<p>Loading session…</p>}
    {data&&<>
@@ -87,25 +87,20 @@ export default function EarlyPaper({symbol,children}){
      </details>
    </>}
   </section>
-  {data&&<section style={panel}>
-    <h3 style={{marginTop:0}}>All indices · {data.date}</h3>
-    <div style={{overflowX:'auto'}}><table style={{width:'100%',whiteSpace:'nowrap',textAlign:'left',borderSpacing:8}}>
-     <thead><tr>{['Index','Closed','T1 hit','T2 hit','Missed T1','Open','Unverified'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-     <tbody>{[...indices,'Overall'].map(k=>{
-       const s=summarize(data.rows.filter(r=>k==='Overall'||r.symbol===k));
-       return <tr key={k} style={{fontWeight:k==='Overall'?700:400}}><td>{k}</td><td>{s.closed}</td>
-         <td>{s.wins} ({s.t1Rate})</td><td>{s.t2} ({s.t2Rate})</td><td>{s.miss}</td><td>{s.open}</td><td>{s.unknown}</td></tr>;
-     })}</tbody>
-    </table></div>
-  </section>}
   {rows.length>0&&<section style={panel}>
-    <h3 style={{marginTop:0}}>Target method · {symbol}</h3>
+    <h3 style={{marginTop:0}}>Opening signal · {symbol}</h3>
+    <p>One open trade per contract. Both means the two signals appeared together at entry. Later entries keep the original label and targets.</p>
+    {['Early Entry','Early Momentum','Both'].map(label=>{
+      const s=summarize(rows.filter(r=>(r.plan.trigger||'Early Entry')===label));
+      return <p key={label}><strong>{label}</strong> · {s.total} trades · {s.closed} closed · T1 {s.t1Rate} · T2 {s.t2Rate}</p>;
+    })}
+    <h3>Target method · {symbol}</h3>
     {[...new Set(rows.map(r=>r.plan.source))].map(source=>{
       const s=summarize(rows.filter(r=>r.plan.source===source));
       return <p key={source}><strong>{source}</strong><br/>{s.closed} closed · T1 {s.t1Rate} · T2 {s.t2Rate}</p>;
     })}
   </section>}
-  {data&&!rows.length&&<div style={panel}>No complete Early Entry recorded for {symbol} on this date.</div>}
+  {data&&!rows.length&&<div style={panel}>No Early Entry or Early Momentum trade recorded for {symbol} on this date.</div>}
   {rows.map(r=><Trade key={r.plan.key+'-'+r.plan.opened} r={r}/>)}
   <details style={panel}><summary>Manual calculator · excluded from success rates</summary>{children}</details>
  </div>;
