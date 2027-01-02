@@ -2,7 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
 import { readSession } from '../../../lib/mayaviAuth.js';
 import {customsTarget} from '../../../lib/partCustoms.js';
-import {setEmiratesMail} from '../../../lib/emiratesGroup.js';
+import {ekReceiptState,emiratesArrival,setEmiratesMail,setEmiratesCustoms} from '../../../lib/emiratesGroup.js';
 import { partIdentity, mergePartMail, mergePartCustoms } from '../../../lib/partMail.js';
 import { preserveCathayFlight } from '../../../lib/cathayPreserve.js';
 import { guardCathayFinalArrival } from '../../../lib/cathayFinalArrival.js';
@@ -204,9 +204,7 @@ export async function POST(request){
           rowForSave.partShipments=mergePartCustoms(rowForSave.partShipments,existingRow?.data?.partShipments);
           if(rowForSave.partShipments.length>=2||
              (incomingAwb.startsWith('065')&&(rowForSave.partLoad===true||rowForSave.isPartLoad===true))){
-            rowForSave.customsCleared=false;
-            rowForSave.customsClearedAt='';
-            rowForSave.customsClearedBy='';
+            Object.assign(rowForSave,ekReceiptState(rowForSave));
           }
         }
       }
@@ -459,12 +457,13 @@ export async function PATCH(request){
     }
     const partKey=String(body?.partKey||'').trim();
     const partCustoms=body?.operation==='partCustoms'||body?.operation==='emiratesPartCustoms';
+    const ekCustoms=body?.operation==='emiratesGroupCustoms';
     const kuwaitBulkMail=body?.operation==='kuwaitMasterMail';
     const kuwaitBulkCustoms=body?.operation==='kuwaitMasterCustoms';
     const kuwaitBulk=kuwaitBulkMail||kuwaitBulkCustoms;
     const supportedPart=Boolean(awb&&(awb.startsWith('141')||['065','072','098','176','312','229'].some(prefix=>awb.startsWith(prefix))));
     if(!awb||partKey.length>256||(
-        kuwaitBulk
+        ekCustoms ? (!awb.startsWith('176')||Boolean(partKey)||!body.group||typeof body.customsCleared!=='boolean') : kuwaitBulk
           ? (!awb.startsWith('229')||Boolean(partKey)||
              typeof (kuwaitBulkCustoms?body?.customsCleared:body?.mailSent)!=='boolean')
           : partCustoms
@@ -486,7 +485,13 @@ export async function PATCH(request){
       }
       const date=new Date().toISOString();
       const updated={...previous.data};
-      if(body.operation==='emiratesGroupMail'){
+      if(ekCustoms){
+        const next=setEmiratesCustoms(previous.data,body.group,body.customsCleared,date,
+          String(auth.session?.displayName||auth.session?.username||'Operator'));
+        if(!next)return Response.json({ok:false,error:'Verify Emirates arrival and Mail YES. Refresh the load.'},{status:409});
+        if(next===previous.data)return Response.json({ok:true,row:{...previous,data:dataForViewer(sanitizeShipment(previous.data,awb),auth.session,auth.internal)}});
+        Object.assign(updated,next);
+      }else if(body.operation==='emiratesGroupMail'){
         const grouped=awb.startsWith('176')&&!partKey&&shipmentType(updated.shipmentType)==='IMPORT'
           &&setEmiratesMail({...updated,mawb:awb},body.group,body.mailSent,date);
         if(!grouped)return Response.json({ok:false,error:'Emirates load changed. Refresh and check the parts.'},{status:409});
@@ -517,6 +522,7 @@ export async function PATCH(request){
             customsClearedBy:body.customsCleared?actor:''}));
         }
       }else if(partKey){
+        if(emiratesArrival(updated))return Response.json({ok:false,error:'Complete Emirates load. Refresh and use the master row.'},{status:409});
         if(!Array.isArray(updated.partShipments)){
           return Response.json({ok:false,error:'Part shipment changed. Refresh and try again.'},{status:409});
         }

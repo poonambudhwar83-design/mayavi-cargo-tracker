@@ -1,3 +1,4 @@
+import {ekFinancials} from '../../../lib/emiratesGroup.js';
 import { neon } from '@neondatabase/serverless';
 import { readSession } from '../../../lib/mayaviAuth.js';
 import { masterKg, partKg } from '../../../lib/arrivalWeights.js';
@@ -137,7 +138,7 @@ export async function GET(request){
       // here; one master MAWB may legitimately occupy several profit rows.
       const physicalRows=selectImportProfitRows(data,awb,month,currentProfitMonth());
       if(!physicalRows.length)continue;
-      const financial=saved.get(awb)||{};
+      const financial=ekFinancials(data,awb,saved.get(awb)||{},partDuties);
       const base={
         mawb:awb.slice(0,3)+'-'+awb.slice(3),
         clientName:data.clientName||data.client||'',

@@ -1,3 +1,4 @@
+import {ekReceiptState,emiratesArrival} from '../../../lib/emiratesGroup.js';
 import { britishArrival } from '../../../lib/britishArrival.js';
 import {officialAirArabiaArrival,preserveAirArabiaArrival} from '../../../lib/airArabiaActivity.js';
 import { clearable as indigoClearable } from '../../../lib/indigoMovement.js';
@@ -349,10 +350,7 @@ async function persistEmiratesSplitResult(mawb,shipment={}){
     updated.partShipments=mergeEmiratesPartCustoms(
       mergePartMail(shipment.partShipments,old.partShipments||[]),
       old.partShipments||[]);
-    // Old whole-master flag was incorrectly clearing both physical parts.
-    updated.customsCleared=false;
-    updated.customsClearedAt='';
-    updated.customsClearedBy='';
+    Object.assign(updated,ekReceiptState(updated));
     updated.lastChecked=new Date().toISOString();
     updated.trackingError='';
     updated.manualHint='';
@@ -431,6 +429,11 @@ async function persistEmiratesLiveResult(mawb,shipment={},officialAwbMatched=fal
       // An aggregate result must not destroy the physical part ledger.
       delete patch.partShipments;
     }
+    if(emiratesArrival(stored)&&!patch.partShipments?.length){
+      patch.partShipments=stored.partShipments;
+      patch.emiratesHistoricalParts=stored.emiratesHistoricalParts||[];
+    }
+    if(patch.partShipments?.length>=2)Object.assign(patch,ekReceiptState({...stored,...patch}));
     patch.lastChecked=new Date().toISOString();
     patch.trackingError='';
     patch.manualHint='';

@@ -1,3 +1,4 @@
+import {ekFinancials} from '../../../lib/emiratesGroup.js';
 import {neon} from '@neondatabase/serverless';
 import {readSession} from '../../../lib/mayaviAuth.js';
 import {masterKg,partKg} from '../../../lib/arrivalWeights.js';
@@ -121,7 +122,7 @@ function importEntries(masters,financials,partDuties,current){
   const partFinance=new Map(partDuties.map(r=>[digits(r.awb)+'|'+r.part_key,r]));
   const items=[],seen=new Set();
   for(const {awb,data,archiveMonth} of masters){
-    const saved=finance.get(awb)||{};
+    const saved=ekFinancials(data,awb,finance.get(awb)||{},partDuties);
     const description=upper(data.goodsDescription||data.goods_description||'');
     const goods=goodsCategory(saved,data)||'OTHER';
     const rawClient=upper(data.clientName||data.client)||'UNASSIGNED CLIENT';
