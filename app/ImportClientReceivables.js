@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState} from 'react';
+import {subscribeProfitSourceChanges} from '../lib/profitSync.js';
 import {ledgerAwb} from '../lib/importClientLedger.js';
 import styles from './ImportClientLedger.module.css';
 const API='/api/import-client-receivables';
@@ -50,9 +51,8 @@ export default function ImportClientReceivables({onOpenProfit}){
   useEffect(()=>{
     void refresh();
     const t=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},60000);
-    const onShow=()=>{if(document.visibilityState==='visible')void refresh();};
-    document.addEventListener('visibilitychange',onShow);
-    return()=>{clearInterval(t);document.removeEventListener('visibilitychange',onShow);};
+    const unsubscribe=subscribeProfitSourceChanges(refresh);
+    return()=>{clearInterval(t);unsubscribe();};
   },[refresh]);
   const selected=clients.find(x=>x.key===client)||null;
   const selectedIssues=(reconciliation?.issues||[]).filter(i=>!selected||i.clientKey===selected.key);

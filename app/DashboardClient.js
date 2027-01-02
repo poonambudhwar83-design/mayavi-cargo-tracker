@@ -7,7 +7,8 @@ import { airlineForMawb, CONFIGURED_PREFIXES } from '../lib/airlines.js';
 import { normalizeExportTimesToIst } from '../lib/exportIst.js';
 import { airFranceDelayStatus } from '../lib/airFranceFlightDate.js';
 import { exportDepartureDisplay } from '../lib/exportDeparturePlan.js';
-import {emiratesGroup,setEmiratesMail} from '../lib/emiratesGroup.js';
+import {customsTarget} from '../lib/partCustoms.js';
+import {emiratesActiveRow,setEmiratesMail} from '../lib/emiratesGroup.js';
 import { partIdentity, mergePartMail, mergePartCustoms } from '../lib/partMail.js';
 import { confirmedPartArrival, masterKg, partKg } from '../lib/arrivalWeights.js';
 import { importArrivalOrder, importMailSixHoursBefore } from '../lib/importEtaTimeline.js';
@@ -793,7 +794,7 @@ function expandPartRows(list=[]){
       }
     }
 
-    if(prefix==='065'&&status==='ARRIVED'&&parts.length>1){
+    if(prefix==='065'&&status==='ARRIVED'&&parts.length>1&&!parts.some(p=>p.customsCleared===true)){
       const masterCount=Number(row.totalPieces||row.masterPieces||0);
       const arrivedCount=Number(row.arrivedPieces||0);
       const allArrived=parts.every(p=>p.arrivalIsActual===true&&String(p.status||'').toUpperCase()==='ARRIVED');
@@ -1120,7 +1121,7 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
   const filterOptions=useMemo(()=>({clients:uniq(dashboardRows,'clientName'),goods:uniq(dashboardRows,'goodsDescription'),companies:[...new Set(dashboardRows.map(companyFilterLabel).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),enteredBy:uniq(dashboardRows,'enteredBy'),origins:uniq(dashboardRows,'origin'),destinations:uniq(dashboardRows,'destination'),prefixes:[...new Set(dashboardRows.map(r=>digits(r.mawb).slice(0,3)).filter(Boolean))].sort()}),[dashboardRows]);
   const visibleRows=useMemo(()=>{const filtered=dashboardRows.filter(r=>(!prefixFilter||digits(r.mawb).startsWith(prefixFilter))&&(!clientFilter||r.clientName===clientFilter)&&(!goodsFilter||r.goodsDescription===goodsFilter)&&(!companyFilter||companyFilterLabel(r)===companyFilter)&&(!enteredByFilter||r.enteredBy===enteredByFilter)&&(!originFilter||r.origin===originFilter)&&(!destinationFilter||r.destination===destinationFilter));const activeInput=harmonizeSaudiaFlightEtas(filtered,dashboardRows).map(row=>{
     if(clearedFilterMode||activeTab!=='IMPORT')return row;
-    return emiratesGroup(row)||row;
+    return emiratesActiveRow(row);
   });const expanded=expandPartRows(activeInput).map(r=>
     saudiaFowNeedsOffloadCheck(r,dashboardRows,mailClock)?{...r,
       status:'OFFLOADED (UNCONFIRMED)',remarks:String(r.sourceStatus||'').toUpperCase()==='RCS'?'SAL still shows RCS after the same flight departed with other cargo; not loaded / possible offload, awaiting SAL confirmation':'SAL still shows FOW after the same flight departed with other cargo; possible offload, awaiting SAL confirmation'}:r
@@ -1341,25 +1342,23 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
       return;
     }
     if(hasIndependentCustomsParts(row)){
-      const physicalId=String(partKey||'').split('::').slice(1).join('::');
-      const partIndex=row.partShipments.findIndex((p,i)=>partIdentity(p,i)===physicalId);
-      if(!physicalId||partIndex<0){setNote('Select one part row. Refresh if its ID has changed.');return;}
+      const prefix=digits(row.mawb)+'::';
+      const key=partKey.startsWith(prefix)?partKey.slice(prefix.length):partKey;
+      const target=customsTarget(row.partShipments,key,cleared);
+      if(!target){
+        setNote(row.mawb+': Check Mail YES and select the physical part by bags and weight. Refresh if the load changed.');
+        return;
+      }
+      const {id:physicalId,index:partIndex}=target;
       if(cleared&&!normalize(row.mawb).startsWith('065-')&&row.partShipments[partIndex].mailSent!==true){
         setNote(`${row.mawb} • part ${partIndex+1}: Select Mail YES first; then click Customs Pending.`);
         return;
       }
-      const date=new Date().toISOString();
-      const updated={...row,customsCleared:false,customsClearedAt:'',customsClearedBy:'',
-        partShipments:row.partShipments.map((p,i)=>i===partIndex?{...p,
-          customsCleared:cleared,
-          customsClearedAt:cleared?date:'',
-          customsClearedBy:cleared?(employeeName||employeeUsername||'User'):''}:p)};
-      setRows(list=>list.map(x=>normalize(x.mawb)===normalize(value)?updated:x));
       try{
         const res=await fetch('/api/shipments',{method:'PATCH',credentials:'include',
           headers:{'content-type':'application/json'},
           body:JSON.stringify({mawb:row.mawb,operation:'partCustoms',
-            partKey:physicalId,customsCleared:cleared})});
+            partKey:physicalId,solePending:!key,customsCleared:cleared})});
         const data=await res.json();
         if(!data.ok)throw new Error(data.error||'Customs clearance save failed');
         if(data.row)setRows(list=>list.map(x=>normalize(x.mawb)===normalize(value)?dbToRow(data.row):x));
@@ -1367,7 +1366,6 @@ export default function DashboardClient({isAdmin=false,haryanaMode=false,current
         notifyProfitSourceChanged();
         setNote(`${row.mawb} • part ${partIndex+1}: Customs ${cleared?'CLEARED':'PENDING'} saved independently.`);
       }catch(e){
-        setRows(list=>list.map(x=>normalize(x.mawb)===normalize(value)?row:x));
         setNote(`Part customs clearance failed: ${e.message||e}`);
       }
       return;

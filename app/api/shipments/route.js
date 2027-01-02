@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
 import { readSession } from '../../../lib/mayaviAuth.js';
+import {customsTarget} from '../../../lib/partCustoms.js';
 import {setEmiratesMail} from '../../../lib/emiratesGroup.js';
 import { partIdentity, mergePartMail, mergePartCustoms } from '../../../lib/partMail.js';
 import { preserveCathayFlight } from '../../../lib/cathayPreserve.js';
@@ -474,7 +475,7 @@ export async function PATCH(request){
     }
     const sql=db();
     for(let attempt=0;attempt<5;attempt++){
-      const [previous]=await sql`SELECT data,version FROM mayavi_shipments WHERE awb=${awb} LIMIT 1`;
+      const [previous]=await sql`SELECT awb,data,version,updated_at,tracking_checked_at FROM mayavi_shipments WHERE awb=${awb} LIMIT 1`;
       if(!previous)return Response.json({ok:false,error:'Shipment not found. Refresh the dashboard.'},{status:404});
       if(auth.session?.role==='haryana_admin'&&shipmentType(previous.data?.shipmentType)!=='IMPORT')return Response.json({ok:false,error:'Import masters only.'},{status:403});
       if(!['IMPORT','OTHER_COUNTRIES_IMPORT'].includes(shipmentType(previous.data?.shipmentType))){
@@ -518,6 +519,16 @@ export async function PATCH(request){
       }else if(partKey){
         if(!Array.isArray(updated.partShipments)){
           return Response.json({ok:false,error:'Part shipment changed. Refresh and try again.'},{status:409});
+        }
+        if(partCustoms){
+          const target=customsTarget(updated.partShipments,partKey,body.customsCleared);
+          if(!target)return Response.json({ok:false,error:'Part changed. Refresh and select one physical part.'},{status:409});
+          if((target.part.customsCleared===true)===body.customsCleared){
+            return Response.json({ok:true,row:{...previous,data:dataForViewer(sanitizeShipment(previous.data,awb),auth.session,auth.internal)}});
+          }
+          if(body.solePending && customsTarget(updated.partShipments,'',body.customsCleared)?.id!==partKey){
+            return Response.json({ok:false,error:'Pending parts changed. Refresh and check the load.'},{status:409});
+          }
         }
         let matches=0,withoutMailYes=false;
         updated.partShipments=updated.partShipments.map((part,index)=>{
